@@ -114,6 +114,116 @@ pub fn isThunderstormCode(code: i64) bool {
     return code == 95 or code == 96 or code == 99;
 }
 
+/// Return the 16-point compass direction for an angle in degrees.
+pub fn cardinalDirection(degrees: f64) []const u8 {
+    const directions = [_][]const u8{
+        "N",   "NNE", "NE",  "ENE", "E",   "ESE", "SE",  "SSE",
+        "S",   "SSW", "SW",  "WSW", "W",   "WNW", "NW",  "NNW",
+    };
+    var normalized = degrees;
+    while (normalized < 0.0) normalized += 360.0;
+    while (normalized >= 360.0) normalized -= 360.0;
+    const index = @as(usize, @intFromFloat(@floor((normalized + 11.25) / 22.5))) % 16;
+    return directions[index];
+}
+
+/// Return the Beaufort force for a wind speed in kilometers per hour.
+pub fn beaufortScale(wind_kmh: f64) u8 {
+    if (wind_kmh < 1.0) return 0;
+    if (wind_kmh < 6.0) return 1;
+    if (wind_kmh < 12.0) return 2;
+    if (wind_kmh < 20.0) return 3;
+    if (wind_kmh < 29.0) return 4;
+    if (wind_kmh < 39.0) return 5;
+    if (wind_kmh < 50.0) return 6;
+    if (wind_kmh < 62.0) return 7;
+    if (wind_kmh < 75.0) return 8;
+    if (wind_kmh < 89.0) return 9;
+    if (wind_kmh < 103.0) return 10;
+    if (wind_kmh < 118.0) return 11;
+    return 12;
+}
+
+/// Return a human-readable description for a Beaufort force.
+pub fn beaufortDescription(force: u8) []const u8 {
+    return switch (force) {
+        0 => "Calm",
+        1 => "Light air",
+        2 => "Light breeze",
+        3 => "Gentle breeze",
+        4 => "Moderate breeze",
+        5 => "Fresh breeze",
+        6 => "Strong breeze",
+        7 => "Near gale",
+        8 => "Gale",
+        9 => "Strong gale",
+        10 => "Storm",
+        11 => "Violent storm",
+        12 => "Hurricane",
+        else => "Unknown",
+    };
+}
+
+/// Estimate wind chill in Celsius using the standard formula.
+pub fn windChillCelsius(temp_c: f64, wind_kmh: f64) f64 {
+    if (temp_c > 10.0 or wind_kmh < 4.8) return temp_c;
+    const wind_term = std.math.pow(f64, wind_kmh, 0.16);
+    return 13.12 + 0.6215 * temp_c - 11.37 * wind_term + 0.3965 * temp_c * wind_term;
+}
+
+/// Estimate the heat index in Celsius using the Rothfusz regression.
+pub fn heatIndexCelsius(temp_c: f64, humidity: f64) f64 {
+    if (temp_c < 26.6667 or humidity < 40.0) return temp_c;
+    const t = celsiusToFahrenheit(temp_c);
+    const rh = if (humidity > 100.0) 100.0 else humidity;
+    const hi = -42.379 +
+        2.04901523 * t +
+        10.14333127 * rh -
+        0.22475541 * t * rh -
+        0.00683783 * t * t -
+        0.05481717 * rh * rh +
+        0.00122874 * t * t * rh +
+        0.00085282 * t * rh * rh -
+        0.00000199 * t * t * rh * rh;
+    return fahrenheitToCelsius(hi);
+}
+
+/// Estimate the dew point in Celsius from temperature and relative humidity.
+pub fn dewPointCelsius(temp_c: f64, humidity: f64) f64 {
+    if (humidity <= 0.0) return temp_c;
+    const rh = if (humidity > 100.0) 100.0 else humidity;
+    const a = 17.27;
+    const b = 237.7;
+    const alpha = (a * temp_c) / (b + temp_c) + std.math.ln(rh / 100.0);
+    return (b * alpha) / (a - alpha);
+}
+
+/// Describe relative humidity in broad comfort terms.
+pub fn humidityComfort(humidity: f64) []const u8 {
+    if (humidity < 30.0) return "Dry";
+    if (humidity < 60.0) return "Comfortable";
+    if (humidity < 80.0) return "Humid";
+    return "Very humid";
+}
+
+/// Classify a UV index value.
+pub fn uvIndexCategory(uv: f64) []const u8 {
+    if (uv < 3.0) return "Low";
+    if (uv < 6.0) return "Moderate";
+    if (uv < 8.0) return "High";
+    if (uv < 11.0) return "Very high";
+    return "Extreme";
+}
+
+/// Describe cloud cover as a percentage.
+pub fn cloudCoverDescription(cover: f64) []const u8 {
+    if (cover <= 10.0) return "Clear";
+    if (cover <= 25.0) return "Mostly clear";
+    if (cover <= 50.0) return "Partly cloudy";
+    if (cover <= 89.0) return "Mostly cloudy";
+    return "Overcast";
+}
+
 test "celsius to fahrenheit conversion" {
     try std.testing.expectApproxEqAbs(@as(f64, 32.0), celsiusToFahrenheit(0.0), 1e-9);
     try std.testing.expectApproxEqAbs(@as(f64, 212.0), celsiusToFahrenheit(100.0), 1e-9);
@@ -160,4 +270,49 @@ test "weather code classification" {
     try std.testing.expect(!isPrecipitationCode(0));
     try std.testing.expect(isThunderstormCode(99));
     try std.testing.expect(!isThunderstormCode(65));
+}
+
+test "cardinal direction" {
+    try std.testing.expectEqualStrings("N", cardinalDirection(0.0));
+    try std.testing.expectEqualStrings("E", cardinalDirection(90.0));
+    try std.testing.expectEqualStrings("S", cardinalDirection(180.0));
+    try std.testing.expectEqualStrings("W", cardinalDirection(270.0));
+    try std.testing.expectEqualStrings("N", cardinalDirection(360.0));
+    try std.testing.expectEqualStrings("NNW", cardinalDirection(337.5));
+}
+
+test "beaufort scale" {
+    try std.testing.expectEqual(@as(u8, 0), beaufortScale(0.0));
+    try std.testing.expectEqual(@as(u8, 1), beaufortScale(3.0));
+    try std.testing.expectEqual(@as(u8, 6), beaufortScale(45.0));
+    try std.testing.expectEqual(@as(u8, 12), beaufortScale(130.0));
+    try std.testing.expectEqualStrings("Gale", beaufortDescription(8));
+    try std.testing.expectEqualStrings("Unknown", beaufortDescription(13));
+}
+
+test "wind chill" {
+    try std.testing.expectApproxEqAbs(@as(f64, -5.24), windChillCelsius(0.0, 20.0), 0.01);
+    try std.testing.expectApproxEqAbs(@as(f64, 20.0), windChillCelsius(20.0, 30.0), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 5.0), windChillCelsius(5.0, 2.0), 1e-9);
+}
+
+test "heat index" {
+    try std.testing.expect(heatIndexCelsius(30.0, 70.0) > 30.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 20.0), heatIndexCelsius(20.0, 80.0), 1e-9);
+}
+
+test "dew point" {
+    try std.testing.expectApproxEqAbs(@as(f64, 9.27), dewPointCelsius(20.0, 50.0), 0.01);
+    try std.testing.expectApproxEqAbs(@as(f64, 20.0), dewPointCelsius(20.0, 0.0), 1e-9);
+}
+
+test "weather descriptions" {
+    try std.testing.expectEqualStrings("Dry", humidityComfort(20.0));
+    try std.testing.expectEqualStrings("Comfortable", humidityComfort(45.0));
+    try std.testing.expectEqualStrings("Humid", humidityComfort(70.0));
+    try std.testing.expectEqualStrings("Very humid", humidityComfort(90.0));
+    try std.testing.expectEqualStrings("Low", uvIndexCategory(2.0));
+    try std.testing.expectEqualStrings("Extreme", uvIndexCategory(11.0));
+    try std.testing.expectEqualStrings("Clear", cloudCoverDescription(5.0));
+    try std.testing.expectEqualStrings("Overcast", cloudCoverDescription(100.0));
 }
