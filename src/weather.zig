@@ -452,6 +452,56 @@ pub fn humidexCategory(humidex: f64) []const u8 {
     return "Heat stroke imminent";
 }
 
+/// Estimate virtual temperature in Celsius from temperature, humidity, and pressure.
+pub fn virtualTemperatureCelsius(temp_c: f64, humidity: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioGPerKg(temp_c, humidity, pressure_hpa);
+    const temp_k = celsiusToKelvin(temp_c);
+    const virtual_temp_k = temp_k * (1.0 + 0.00061 * mixing_ratio);
+    return kelvinToCelsius(virtual_temp_k);
+}
+
+/// Estimate air density in kilograms per cubic meter.
+pub fn airDensityKgPerM3(temp_c: f64, humidity: f64, pressure_hpa: f64) f64 {
+    const temp_k = celsiusToKelvin(virtualTemperatureCelsius(temp_c, humidity, pressure_hpa));
+    const pressure_pa = pressure_hpa * 100.0;
+    return pressure_pa / (287.058 * temp_k);
+}
+
+/// Estimate potential temperature in Celsius using a 1000 hPa reference pressure.
+pub fn potentialTemperatureCelsius(temp_c: f64, pressure_hpa: f64) f64 {
+    const temp_k = celsiusToKelvin(temp_c);
+    const theta_k = temp_k * std.math.pow(f64, 1000.0 / pressure_hpa, 0.285714285714);
+    return kelvinToCelsius(theta_k);
+}
+
+/// Return the difference between temperature and dew point in Celsius.
+pub fn dewPointSpreadCelsius(temp_c: f64, dewpoint_c: f64) f64 {
+    return temp_c - dewpoint_c;
+}
+
+/// Convert a cloud-base height from meters to feet.
+pub fn cloudBaseHeightFeet(temp_c: f64, dewpoint_c: f64) f64 {
+    return cloudBaseHeightMeters(temp_c, dewpoint_c) * 3.280839895013123;
+}
+
+/// Classify a heat index value into a broad risk category.
+pub fn heatIndexCategory(heat_index_c: f64) []const u8 {
+    if (heat_index_c < 26.6667) return "No heat stress";
+    if (heat_index_c < 32.2222) return "Caution";
+    if (heat_index_c < 39.4444) return "Extreme caution";
+    if (heat_index_c < 51.1111) return "Danger";
+    return "Extreme danger";
+}
+
+/// Classify a wind chill value into a broad risk category.
+pub fn windChillRisk(wind_chill_c: f64) []const u8 {
+    if (wind_chill_c >= 0.0) return "Low";
+    if (wind_chill_c >= -10.0) return "Moderate";
+    if (wind_chill_c >= -25.0) return "High";
+    if (wind_chill_c >= -45.0) return "Very high";
+    return "Extreme";
+}
+
 test "celsius to fahrenheit conversion" {
     try std.testing.expectApproxEqAbs(@as(f64, 32.0), celsiusToFahrenheit(0.0), 1e-9);
     try std.testing.expectApproxEqAbs(@as(f64, 212.0), celsiusToFahrenheit(100.0), 1e-9);
@@ -601,4 +651,20 @@ test "atmospheric moisture helpers" {
     try std.testing.expectApproxEqAbs(@as(f64, 1250.0), cloudBaseHeightMeters(20.0, 10.0), 1e-9);
     try std.testing.expectApproxEqAbs(@as(f64, 40.9), humidexCelsius(30.0, 70.0), 0.5);
     try std.testing.expectEqualStrings("Some discomfort", humidexCategory(35.0));
+}
+
+test "thermodynamic helpers" {
+    try std.testing.expectApproxEqAbs(@as(f64, 21.3), virtualTemperatureCelsius(20.0, 50.0, 1013.25), 0.1);
+    try std.testing.expectApproxEqAbs(@as(f64, 1.20), airDensityKgPerM3(20.0, 50.0, 1013.25), 0.02);
+    try std.testing.expectApproxEqAbs(@as(f64, 20.0), potentialTemperatureCelsius(20.0, 1000.0), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 33.9), potentialTemperatureCelsius(20.0, 850.0), 0.2);
+    try std.testing.expectApproxEqAbs(@as(f64, 10.73), dewPointSpreadCelsius(20.0, dewPointCelsius(20.0, 50.0)), 0.01);
+    try std.testing.expectApproxEqAbs(@as(f64, 4101.05), cloudBaseHeightFeet(20.0, 10.0), 1.0);
+}
+
+test "derived condition helpers" {
+    try std.testing.expectEqualStrings("Extreme caution", heatIndexCategory(heatIndexCelsius(30.0, 70.0)));
+    try std.testing.expectEqualStrings("No heat stress", heatIndexCategory(20.0));
+    try std.testing.expectEqualStrings("Moderate", windChillRisk(windChillCelsius(0.0, 20.0)));
+    try std.testing.expectEqualStrings("High", windChillRisk(-30.0));
 }
