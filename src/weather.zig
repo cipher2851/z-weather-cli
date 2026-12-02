@@ -114,6 +114,35 @@ pub fn isThunderstormCode(code: i64) bool {
     return code == 95 or code == 96 or code == 99;
 }
 
+/// Return true when the code represents drizzle.
+pub fn isDrizzleCode(code: i64) bool {
+    return switch (code) {
+        51, 53, 55, 56, 57 => true,
+        else => false,
+    };
+}
+
+/// Return true when the code represents rain.
+pub fn isRainCode(code: i64) bool {
+    return switch (code) {
+        61, 63, 65, 66, 67, 80, 81, 82 => true,
+        else => false,
+    };
+}
+
+/// Return true when the code represents snow.
+pub fn isSnowCode(code: i64) bool {
+    return switch (code) {
+        71, 73, 75, 77, 85, 86 => true,
+        else => false,
+    };
+}
+
+/// Return true when the code represents fog.
+pub fn isFogCode(code: i64) bool {
+    return code == 45 or code == 48;
+}
+
 /// Return the 16-point compass direction for an angle in degrees.
 pub fn cardinalDirection(degrees: f64) []const u8 {
     const directions = [_][]const u8{
@@ -224,6 +253,133 @@ pub fn cloudCoverDescription(cover: f64) []const u8 {
     return "Overcast";
 }
 
+/// Convert an atmospheric pressure from hectopascals to inches of mercury.
+pub fn hPaToInHg(hpa: f64) f64 {
+    return hpa * 0.029529983071445;
+}
+
+/// Convert an atmospheric pressure from inches of mercury to hectopascals.
+pub fn inHgToHpa(inhg: f64) f64 {
+    return inhg / 0.029529983071445;
+}
+
+/// Convert an atmospheric pressure from hectopascals to millimeters of mercury.
+pub fn hPaToMmHg(hpa: f64) f64 {
+    return hpa * 0.75006157584566;
+}
+
+/// Convert an atmospheric pressure from millimeters of mercury to hectopascals.
+pub fn mmHgToHpa(mmHg: f64) f64 {
+    return mmHg / 0.75006157584566;
+}
+
+/// Convert an atmospheric pressure from hectopascals to atmospheres.
+pub fn hPaToAtm(hpa: f64) f64 {
+    return hpa / 1013.25;
+}
+
+/// Convert an atmospheric pressure from atmospheres to hectopascals.
+pub fn atmToHpa(atm: f64) f64 {
+    return atm * 1013.25;
+}
+
+/// Convert an atmospheric pressure from hectopascals to pounds per square inch.
+pub fn hPaToPsi(hpa: f64) f64 {
+    return hpa * 0.014503773773;
+}
+
+/// Convert an atmospheric pressure from pounds per square inch to hectopascals.
+pub fn psiToHpa(psi: f64) f64 {
+    return psi / 0.014503773773;
+}
+
+/// Convert a visibility distance from meters to kilometers.
+pub fn metersToKilometers(meters: f64) f64 {
+    return meters / 1000.0;
+}
+
+/// Convert a visibility distance from kilometers to miles.
+pub fn kilometersToMiles(km: f64) f64 {
+    return km * 0.621371192237334;
+}
+
+/// Convert a visibility distance from meters to miles.
+pub fn metersToMiles(meters: f64) f64 {
+    return meters * 0.000621371192237334;
+}
+
+/// Describe a visibility distance in kilometers.
+pub fn visibilityDescription(km: f64) []const u8 {
+    if (km >= 10.0) return "Excellent";
+    if (km >= 5.0) return "Good";
+    if (km >= 2.0) return "Moderate";
+    if (km >= 1.0) return "Poor";
+    return "Very poor";
+}
+
+/// Alias for visibilityDescription.
+pub fn visibilityCategory(km: f64) []const u8 {
+    return visibilityDescription(km);
+}
+
+/// Convert a precipitation amount from millimeters to inches.
+pub fn mmToInches(mm: f64) f64 {
+    return mm / 25.4;
+}
+
+/// Convert a precipitation amount from inches to millimeters.
+pub fn inchesToMm(inches: f64) f64 {
+    return inches * 25.4;
+}
+
+/// Classify a precipitation rate in millimeters per hour.
+pub fn precipitationIntensity(mm_per_hour: f64) []const u8 {
+    if (mm_per_hour < 0.1) return "None";
+    if (mm_per_hour < 2.5) return "Light";
+    if (mm_per_hour < 7.6) return "Moderate";
+    if (mm_per_hour < 50.0) return "Heavy";
+    return "Violent";
+}
+
+/// Alias for precipitationIntensity.
+pub fn precipitationIntensityDescription(mm_per_hour: f64) []const u8 {
+    return precipitationIntensity(mm_per_hour);
+}
+
+/// Estimate an apparent (feels-like) temperature in Celsius.
+pub fn apparentTemperatureCelsius(temp_c: f64, wind_kmh: f64, humidity: f64) f64 {
+    if (temp_c <= 10.0 and wind_kmh >= 4.8) return windChillCelsius(temp_c, wind_kmh);
+    if (temp_c >= 26.6667 and humidity >= 40.0) return heatIndexCelsius(temp_c, humidity);
+    return temp_c;
+}
+
+/// Alias for apparentTemperatureCelsius.
+pub fn feelsLikeCelsius(temp_c: f64, wind_kmh: f64, humidity: f64) f64 {
+    return apparentTemperatureCelsius(temp_c, wind_kmh, humidity);
+}
+
+/// Estimate the wet-bulb temperature in Celsius using the Stull approximation.
+pub fn wetBulbCelsius(temp_c: f64, humidity: f64) f64 {
+    var rh = humidity;
+    if (rh > 100.0) rh = 100.0;
+    if (rh < 0.0) rh = 0.0;
+    const term1 = temp_c * std.math.atan(0.151977 * std.math.sqrt(rh + 8.313659));
+    const term2 = std.math.atan(temp_c + rh);
+    const term3 = std.math.atan(rh - 1.676331);
+    const term4 = 0.00391838 * std.math.pow(f64, rh, 1.5) * std.math.atan(0.023101 * rh);
+    return term1 + term2 - term3 + term4 - 4.686035;
+}
+
+/// Estimate absolute humidity in grams per cubic meter.
+pub fn absoluteHumidityGPerM3(temp_c: f64, humidity: f64) f64 {
+    var rh = humidity;
+    if (rh > 100.0) rh = 100.0;
+    if (rh < 0.0) rh = 0.0;
+    const saturation_pressure = 6.112 * std.math.exp((17.67 * temp_c) / (temp_c + 243.5));
+    const vapor_pressure = saturation_pressure * rh / 100.0;
+    return 216.7 * vapor_pressure / (temp_c + 273.15);
+}
+
 test "celsius to fahrenheit conversion" {
     try std.testing.expectApproxEqAbs(@as(f64, 32.0), celsiusToFahrenheit(0.0), 1e-9);
     try std.testing.expectApproxEqAbs(@as(f64, 212.0), celsiusToFahrenheit(100.0), 1e-9);
@@ -270,6 +426,10 @@ test "weather code classification" {
     try std.testing.expect(!isPrecipitationCode(0));
     try std.testing.expect(isThunderstormCode(99));
     try std.testing.expect(!isThunderstormCode(65));
+    try std.testing.expect(isDrizzleCode(53));
+    try std.testing.expect(isRainCode(82));
+    try std.testing.expect(isSnowCode(85));
+    try std.testing.expect(isFogCode(48));
 }
 
 test "cardinal direction" {
@@ -315,4 +475,45 @@ test "weather descriptions" {
     try std.testing.expectEqualStrings("Extreme", uvIndexCategory(11.0));
     try std.testing.expectEqualStrings("Clear", cloudCoverDescription(5.0));
     try std.testing.expectEqualStrings("Overcast", cloudCoverDescription(100.0));
+}
+
+test "pressure conversions" {
+    try std.testing.expectApproxEqAbs(@as(f64, 29.92), hPaToInHg(1013.25), 0.01);
+    try std.testing.expectApproxEqAbs(@as(f64, 1013.25), inHgToHpa(29.92), 1.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 760.0), hPaToMmHg(1013.25), 1.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 1.0), hPaToAtm(1013.25), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 14.696), hPaToPsi(1013.25), 0.01);
+}
+
+test "visibility helpers" {
+    try std.testing.expectApproxEqAbs(@as(f64, 5.0), metersToKilometers(5000.0), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 3.10685596), kilometersToMiles(5.0), 1e-6);
+    try std.testing.expectEqualStrings("Excellent", visibilityDescription(12.0));
+    try std.testing.expectEqualStrings("Good", visibilityDescription(7.0));
+    try std.testing.expectEqualStrings("Moderate", visibilityDescription(3.0));
+    try std.testing.expectEqualStrings("Poor", visibilityDescription(1.5));
+    try std.testing.expectEqualStrings("Very poor", visibilityDescription(0.5));
+}
+
+test "precipitation helpers" {
+    try std.testing.expectApproxEqAbs(@as(f64, 0.393700787), mmToInches(10.0), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f64, 10.0), inchesToMm(0.393700787), 1e-6);
+    try std.testing.expectEqualStrings("None", precipitationIntensity(0.0));
+    try std.testing.expectEqualStrings("Light", precipitationIntensity(1.0));
+    try std.testing.expectEqualStrings("Moderate", precipitationIntensity(5.0));
+    try std.testing.expectEqualStrings("Heavy", precipitationIntensity(20.0));
+    try std.testing.expectEqualStrings("Violent", precipitationIntensity(60.0));
+}
+
+test "apparent temperature" {
+    try std.testing.expectApproxEqAbs(@as(f64, -5.24), apparentTemperatureCelsius(0.0, 20.0, 50.0), 0.01);
+    try std.testing.expect(apparentTemperatureCelsius(30.0, 5.0, 70.0) > 30.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 20.0), apparentTemperatureCelsius(20.0, 30.0, 80.0), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 20.0), feelsLikeCelsius(20.0, 30.0, 80.0), 1e-9);
+}
+
+test "wet bulb and absolute humidity" {
+    try std.testing.expectApproxEqAbs(@as(f64, 13.74), wetBulbCelsius(20.0, 50.0), 0.1);
+    try std.testing.expectApproxEqAbs(@as(f64, 8.64), absoluteHumidityGPerM3(20.0, 50.0), 0.1);
+    try std.testing.expectApproxEqAbs(@as(f64, 20.0), wetBulbCelsius(20.0, 0.0), 0.5);
 }
