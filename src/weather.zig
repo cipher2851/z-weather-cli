@@ -380,6 +380,78 @@ pub fn absoluteHumidityGPerM3(temp_c: f64, humidity: f64) f64 {
     return 216.7 * vapor_pressure / (temp_c + 273.15);
 }
 
+/// Estimate saturation vapor pressure in kilopascals using the Tetens equation.
+pub fn saturationVaporPressureKpa(temp_c: f64) f64 {
+    return 0.61078 * std.math.exp((17.27 * temp_c) / (temp_c + 237.3));
+}
+
+/// Estimate actual vapor pressure in kilopascals from temperature and relative humidity.
+pub fn vaporPressureKpa(temp_c: f64, humidity: f64) f64 {
+    var rh = humidity;
+    if (rh > 100.0) rh = 100.0;
+    if (rh < 0.0) rh = 0.0;
+    return saturationVaporPressureKpa(temp_c) * rh / 100.0;
+}
+
+/// Estimate vapor pressure deficit in kilopascals.
+pub fn vaporPressureDeficitKpa(temp_c: f64, humidity: f64) f64 {
+    return saturationVaporPressureKpa(temp_c) - vaporPressureKpa(temp_c, humidity);
+}
+
+/// Estimate relative humidity from temperature and dew point.
+pub fn relativeHumidityFromDewPoint(temp_c: f64, dewpoint_c: f64) f64 {
+    const saturation_at_temp = saturationVaporPressureKpa(temp_c);
+    if (saturation_at_temp <= 0.0) return 0.0;
+    const rh = 100.0 * saturationVaporPressureKpa(dewpoint_c) / saturation_at_temp;
+    if (rh > 100.0) return 100.0;
+    if (rh < 0.0) return 0.0;
+    return rh;
+}
+
+/// Estimate mixing ratio in grams per kilogram.
+pub fn mixingRatioGPerKg(temp_c: f64, humidity: f64, pressure_hpa: f64) f64 {
+    const vapor_pressure = vaporPressureKpa(temp_c, humidity);
+    const pressure_kpa = pressure_hpa / 10.0;
+    if (pressure_kpa <= vapor_pressure) return 0.0;
+    return 621.945 * vapor_pressure / (pressure_kpa - vapor_pressure);
+}
+
+/// Estimate specific humidity in grams per kilogram.
+pub fn specificHumidityGPerKg(temp_c: f64, humidity: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioGPerKg(temp_c, humidity, pressure_hpa);
+    return 1000.0 * mixing_ratio / (1000.0 + mixing_ratio);
+}
+
+/// Estimate lifting condensation level height in meters.
+pub fn liftingCondensationLevelMeters(temp_c: f64, dewpoint_c: f64) f64 {
+    const difference = temp_c - dewpoint_c;
+    if (difference <= 0.0) return 0.0;
+    return 125.0 * difference;
+}
+
+/// Alias for liftingCondensationLevelMeters.
+pub fn cloudBaseHeightMeters(temp_c: f64, dewpoint_c: f64) f64 {
+    return liftingCondensationLevelMeters(temp_c, dewpoint_c);
+}
+
+/// Estimate humidex in Celsius.
+pub fn humidexCelsius(temp_c: f64, humidity: f64) f64 {
+    var rh = humidity;
+    if (rh > 100.0) rh = 100.0;
+    if (rh < 0.0) rh = 0.0;
+    const vapor_pressure_hpa = 6.112 * std.math.pow(f64, 10.0, (7.5 * temp_c) / (237.7 + temp_c)) * rh / 100.0;
+    return temp_c + (5.0 / 9.0) * (vapor_pressure_hpa - 10.0);
+}
+
+/// Describe humidex in broad comfort terms.
+pub fn humidexCategory(humidex: f64) []const u8 {
+    if (humidex < 30.0) return "Comfortable";
+    if (humidex < 40.0) return "Some discomfort";
+    if (humidex < 45.0) return "Great discomfort";
+    if (humidex < 54.0) return "Dangerous";
+    return "Heat stroke imminent";
+}
+
 test "celsius to fahrenheit conversion" {
     try std.testing.expectApproxEqAbs(@as(f64, 32.0), celsiusToFahrenheit(0.0), 1e-9);
     try std.testing.expectApproxEqAbs(@as(f64, 212.0), celsiusToFahrenheit(100.0), 1e-9);
@@ -516,4 +588,17 @@ test "wet bulb and absolute humidity" {
     try std.testing.expectApproxEqAbs(@as(f64, 13.74), wetBulbCelsius(20.0, 50.0), 0.1);
     try std.testing.expectApproxEqAbs(@as(f64, 8.64), absoluteHumidityGPerM3(20.0, 50.0), 0.1);
     try std.testing.expectApproxEqAbs(@as(f64, 20.0), wetBulbCelsius(20.0, 0.0), 0.5);
+}
+
+test "atmospheric moisture helpers" {
+    try std.testing.expectApproxEqAbs(@as(f64, 2.339), saturationVaporPressureKpa(20.0), 0.01);
+    try std.testing.expectApproxEqAbs(@as(f64, 1.169), vaporPressureKpa(20.0, 50.0), 0.01);
+    try std.testing.expectApproxEqAbs(@as(f64, 1.169), vaporPressureDeficitKpa(20.0, 50.0), 0.01);
+    try std.testing.expectApproxEqAbs(@as(f64, 52.5), relativeHumidityFromDewPoint(20.0, 10.0), 1.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 7.26), mixingRatioGPerKg(20.0, 50.0, 1013.25), 0.1);
+    try std.testing.expectApproxEqAbs(@as(f64, 7.21), specificHumidityGPerKg(20.0, 50.0, 1013.25), 0.1);
+    try std.testing.expectApproxEqAbs(@as(f64, 1250.0), liftingCondensationLevelMeters(20.0, 10.0), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 1250.0), cloudBaseHeightMeters(20.0, 10.0), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 40.9), humidexCelsius(30.0, 70.0), 0.5);
+    try std.testing.expectEqualStrings("Some discomfort", humidexCategory(35.0));
 }
