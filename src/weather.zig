@@ -502,6 +502,45 @@ pub fn windChillRisk(wind_chill_c: f64) []const u8 {
     return "Extreme";
 }
 
+/// Estimate wind chill in Fahrenheit using the existing Celsius formula.
+pub fn windChillFahrenheit(temp_f: f64, wind_mph: f64) f64 {
+    return celsiusToFahrenheit(windChillCelsius(fahrenheitToCelsius(temp_f), mphToKmh(wind_mph)));
+}
+
+/// Estimate the heat index in Fahrenheit using the existing Celsius formula.
+pub fn heatIndexFahrenheit(temp_f: f64, humidity: f64) f64 {
+    return celsiusToFahrenheit(heatIndexCelsius(fahrenheitToCelsius(temp_f), humidity));
+}
+
+/// Estimate the dew point in Fahrenheit from temperature and relative humidity.
+pub fn dewPointFahrenheit(temp_f: f64, humidity: f64) f64 {
+    return celsiusToFahrenheit(dewPointCelsius(fahrenheitToCelsius(temp_f), humidity));
+}
+
+/// Estimate the wet-bulb temperature in Fahrenheit using the existing Celsius formula.
+pub fn wetBulbFahrenheit(temp_f: f64, humidity: f64) f64 {
+    return celsiusToFahrenheit(wetBulbCelsius(fahrenheitToCelsius(temp_f), humidity));
+}
+
+/// Estimate an apparent (feels-like) temperature in Fahrenheit.
+pub fn apparentTemperatureFahrenheit(temp_f: f64, wind_mph: f64, humidity: f64) f64 {
+    const temp_c = fahrenheitToCelsius(temp_f);
+    const wind_kmh = mphToKmh(wind_mph);
+    if (temp_c <= 10.0 and wind_kmh >= 4.8) return celsiusToFahrenheit(windChillCelsius(temp_c, wind_kmh));
+    if (temp_c >= 26.6667 and humidity >= 40.0) return celsiusToFahrenheit(heatIndexCelsius(temp_c, humidity));
+    return temp_f;
+}
+
+/// Alias for apparentTemperatureFahrenheit.
+pub fn feelsLikeFahrenheit(temp_f: f64, wind_mph: f64, humidity: f64) f64 {
+    return apparentTemperatureFahrenheit(temp_f, wind_mph, humidity);
+}
+
+/// Estimate humidex in Fahrenheit using the existing Celsius formula.
+pub fn humidexFahrenheit(temp_f: f64, humidity: f64) f64 {
+    return celsiusToFahrenheit(humidexCelsius(fahrenheitToCelsius(temp_f), humidity));
+}
+
 test "celsius to fahrenheit conversion" {
     try std.testing.expectApproxEqAbs(@as(f64, 32.0), celsiusToFahrenheit(0.0), 1e-9);
     try std.testing.expectApproxEqAbs(@as(f64, 212.0), celsiusToFahrenheit(100.0), 1e-9);
@@ -667,4 +706,15 @@ test "derived condition helpers" {
     try std.testing.expectEqualStrings("No heat stress", heatIndexCategory(20.0));
     try std.testing.expectEqualStrings("Moderate", windChillRisk(windChillCelsius(0.0, 20.0)));
     try std.testing.expectEqualStrings("High", windChillRisk(-30.0));
+}
+
+test "fahrenheit comfort helpers" {
+    try std.testing.expectApproxEqAbs(celsiusToFahrenheit(windChillCelsius(0.0, mphToKmh(20.0))), windChillFahrenheit(32.0, 20.0), 1e-9);
+    try std.testing.expect(windChillFahrenheit(32.0, 20.0) < 32.0);
+    try std.testing.expect(heatIndexFahrenheit(86.0, 70.0) > 86.0);
+    try std.testing.expectApproxEqAbs(celsiusToFahrenheit(dewPointCelsius(20.0, 50.0)), dewPointFahrenheit(68.0, 50.0), 1e-9);
+    try std.testing.expectApproxEqAbs(celsiusToFahrenheit(wetBulbCelsius(20.0, 50.0)), wetBulbFahrenheit(68.0, 50.0), 1e-9);
+    try std.testing.expectApproxEqAbs(windChillFahrenheit(32.0, 20.0), apparentTemperatureFahrenheit(32.0, 20.0, 50.0), 1e-9);
+    try std.testing.expectApproxEqAbs(apparentTemperatureFahrenheit(32.0, 20.0, 50.0), feelsLikeFahrenheit(32.0, 20.0, 50.0), 1e-9);
+    try std.testing.expectApproxEqAbs(celsiusToFahrenheit(humidexCelsius(30.0, 70.0)), humidexFahrenheit(86.0, 70.0), 1e-9);
 }
