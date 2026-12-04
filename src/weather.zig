@@ -541,6 +541,76 @@ pub fn humidexFahrenheit(temp_f: f64, humidity: f64) f64 {
     return celsiusToFahrenheit(humidexCelsius(fahrenheitToCelsius(temp_f), humidity));
 }
 
+/// Estimate absolute humidity in grams per cubic meter from a Fahrenheit temperature.
+pub fn absoluteHumidityGPerM3Fahrenheit(temp_f: f64, humidity: f64) f64 {
+    return absoluteHumidityGPerM3(fahrenheitToCelsius(temp_f), humidity);
+}
+
+/// Estimate saturation vapor pressure in kilopascals from a Fahrenheit temperature.
+pub fn saturationVaporPressureKpaFahrenheit(temp_f: f64) f64 {
+    return saturationVaporPressureKpa(fahrenheitToCelsius(temp_f));
+}
+
+/// Estimate actual vapor pressure in kilopascals from a Fahrenheit temperature and relative humidity.
+pub fn vaporPressureKpaFahrenheit(temp_f: f64, humidity: f64) f64 {
+    return vaporPressureKpa(fahrenheitToCelsius(temp_f), humidity);
+}
+
+/// Estimate vapor pressure deficit in kilopascals from a Fahrenheit temperature and relative humidity.
+pub fn vaporPressureDeficitKpaFahrenheit(temp_f: f64, humidity: f64) f64 {
+    return vaporPressureDeficitKpa(fahrenheitToCelsius(temp_f), humidity);
+}
+
+/// Estimate relative humidity from Fahrenheit temperatures.
+pub fn relativeHumidityFromDewPointFahrenheit(temp_f: f64, dewpoint_f: f64) f64 {
+    return relativeHumidityFromDewPoint(fahrenheitToCelsius(temp_f), fahrenheitToCelsius(dewpoint_f));
+}
+
+/// Estimate mixing ratio in grams per kilogram from a Fahrenheit temperature.
+pub fn mixingRatioGPerKgFahrenheit(temp_f: f64, humidity: f64, pressure_hpa: f64) f64 {
+    return mixingRatioGPerKg(fahrenheitToCelsius(temp_f), humidity, pressure_hpa);
+}
+
+/// Estimate specific humidity in grams per kilogram from a Fahrenheit temperature.
+pub fn specificHumidityGPerKgFahrenheit(temp_f: f64, humidity: f64, pressure_hpa: f64) f64 {
+    return specificHumidityGPerKg(fahrenheitToCelsius(temp_f), humidity, pressure_hpa);
+}
+
+/// Estimate lifting condensation level height in meters from Fahrenheit temperatures.
+pub fn liftingCondensationLevelMetersFahrenheit(temp_f: f64, dewpoint_f: f64) f64 {
+    return liftingCondensationLevelMeters(fahrenheitToCelsius(temp_f), fahrenheitToCelsius(dewpoint_f));
+}
+
+/// Estimate cloud-base height in meters from Fahrenheit temperatures.
+pub fn cloudBaseHeightMetersFahrenheit(temp_f: f64, dewpoint_f: f64) f64 {
+    return cloudBaseHeightMeters(fahrenheitToCelsius(temp_f), fahrenheitToCelsius(dewpoint_f));
+}
+
+/// Estimate virtual temperature in Fahrenheit.
+pub fn virtualTemperatureFahrenheit(temp_f: f64, humidity: f64, pressure_hpa: f64) f64 {
+    return celsiusToFahrenheit(virtualTemperatureCelsius(fahrenheitToCelsius(temp_f), humidity, pressure_hpa));
+}
+
+/// Estimate air density in kilograms per cubic meter from a Fahrenheit temperature.
+pub fn airDensityKgPerM3Fahrenheit(temp_f: f64, humidity: f64, pressure_hpa: f64) f64 {
+    return airDensityKgPerM3(fahrenheitToCelsius(temp_f), humidity, pressure_hpa);
+}
+
+/// Estimate potential temperature in Fahrenheit.
+pub fn potentialTemperatureFahrenheit(temp_f: f64, pressure_hpa: f64) f64 {
+    return celsiusToFahrenheit(potentialTemperatureCelsius(fahrenheitToCelsius(temp_f), pressure_hpa));
+}
+
+/// Return the difference between Fahrenheit temperatures.
+pub fn dewPointSpreadFahrenheit(temp_f: f64, dewpoint_f: f64) f64 {
+    return temp_f - dewpoint_f;
+}
+
+/// Convert a cloud-base height from Fahrenheit inputs to feet.
+pub fn cloudBaseHeightFeetFahrenheit(temp_f: f64, dewpoint_f: f64) f64 {
+    return cloudBaseHeightFeet(fahrenheitToCelsius(temp_f), fahrenheitToCelsius(dewpoint_f));
+}
+
 test "celsius to fahrenheit conversion" {
     try std.testing.expectApproxEqAbs(@as(f64, 32.0), celsiusToFahrenheit(0.0), 1e-9);
     try std.testing.expectApproxEqAbs(@as(f64, 212.0), celsiusToFahrenheit(100.0), 1e-9);
@@ -717,4 +787,21 @@ test "fahrenheit comfort helpers" {
     try std.testing.expectApproxEqAbs(windChillFahrenheit(32.0, 20.0), apparentTemperatureFahrenheit(32.0, 20.0, 50.0), 1e-9);
     try std.testing.expectApproxEqAbs(apparentTemperatureFahrenheit(32.0, 20.0, 50.0), feelsLikeFahrenheit(32.0, 20.0, 50.0), 1e-9);
     try std.testing.expectApproxEqAbs(celsiusToFahrenheit(humidexCelsius(30.0, 70.0)), humidexFahrenheit(86.0, 70.0), 1e-9);
+}
+
+test "fahrenheit moisture and thermodynamic helpers" {
+    try std.testing.expectApproxEqAbs(absoluteHumidityGPerM3(fahrenheitToCelsius(68.0), 50.0), absoluteHumidityGPerM3Fahrenheit(68.0, 50.0), 1e-9);
+    try std.testing.expectApproxEqAbs(saturationVaporPressureKpa(fahrenheitToCelsius(68.0)), saturationVaporPressureKpaFahrenheit(68.0), 1e-9);
+    try std.testing.expectApproxEqAbs(vaporPressureKpa(fahrenheitToCelsius(68.0), 50.0), vaporPressureKpaFahrenheit(68.0, 50.0), 1e-9);
+    try std.testing.expectApproxEqAbs(vaporPressureDeficitKpa(fahrenheitToCelsius(68.0), 50.0), vaporPressureDeficitKpaFahrenheit(68.0, 50.0), 1e-9);
+    try std.testing.expectApproxEqAbs(relativeHumidityFromDewPoint(fahrenheitToCelsius(68.0), fahrenheitToCelsius(50.0)), relativeHumidityFromDewPointFahrenheit(68.0, 50.0), 1e-9);
+    try std.testing.expectApproxEqAbs(mixingRatioGPerKg(fahrenheitToCelsius(68.0), 50.0, 1013.25), mixingRatioGPerKgFahrenheit(68.0, 50.0, 1013.25), 1e-9);
+    try std.testing.expectApproxEqAbs(specificHumidityGPerKg(fahrenheitToCelsius(68.0), 50.0, 1013.25), specificHumidityGPerKgFahrenheit(68.0, 50.0, 1013.25), 1e-9);
+    try std.testing.expectApproxEqAbs(liftingCondensationLevelMeters(fahrenheitToCelsius(68.0), fahrenheitToCelsius(50.0)), liftingCondensationLevelMetersFahrenheit(68.0, 50.0), 1e-9);
+    try std.testing.expectApproxEqAbs(cloudBaseHeightMeters(fahrenheitToCelsius(68.0), fahrenheitToCelsius(50.0)), cloudBaseHeightMetersFahrenheit(68.0, 50.0), 1e-9);
+    try std.testing.expectApproxEqAbs(celsiusToFahrenheit(virtualTemperatureCelsius(fahrenheitToCelsius(68.0), 50.0, 1013.25)), virtualTemperatureFahrenheit(68.0, 50.0, 1013.25), 1e-9);
+    try std.testing.expectApproxEqAbs(airDensityKgPerM3(fahrenheitToCelsius(68.0), 50.0, 1013.25), airDensityKgPerM3Fahrenheit(68.0, 50.0, 1013.25), 1e-9);
+    try std.testing.expectApproxEqAbs(celsiusToFahrenheit(potentialTemperatureCelsius(fahrenheitToCelsius(68.0), 1013.25)), potentialTemperatureFahrenheit(68.0, 1013.25), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 18.0), dewPointSpreadFahrenheit(68.0, 50.0), 1e-9);
+    try std.testing.expectApproxEqAbs(cloudBaseHeightFeet(fahrenheitToCelsius(68.0), fahrenheitToCelsius(50.0)), cloudBaseHeightFeetFahrenheit(68.0, 50.0), 1e-9);
 }
