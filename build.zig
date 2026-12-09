@@ -47,16 +47,26 @@ pub fn build(b: *std.Build) void {
     });
     const run_weather_helper_tests = b.addRunArtifact(weather_helper_tests);
 
+    const pressure_tests = b.addTest(.{
+        .root_source_file = .{ .path = "src/pressure.zig" },
+        .target = target,
+        .optimize = optimize,
+        .filters = if (test_filter.len > 0) &.{test_filter} else &.{},
+    });
+    const run_pressure_tests = b.addRunArtifact(pressure_tests);
+
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_unit_tests.step);
     test_step.dependOn(&run_weather_tests.step);
     test_step.dependOn(&run_weather_helper_tests.step);
+    test_step.dependOn(&run_pressure_tests.step);
 
     const check_step = b.step("check", "Check that the project compiles");
     check_step.dependOn(&exe.step);
     check_step.dependOn(&unit_tests.step);
     check_step.dependOn(&weather_tests.step);
     check_step.dependOn(&weather_helper_tests.step);
+    check_step.dependOn(&pressure_tests.step);
 
     const fmt = b.addFmt(.{ .paths = &.{ "build.zig", "src" } });
     const fmt_step = b.step("fmt", "Format source files");
