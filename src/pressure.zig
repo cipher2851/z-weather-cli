@@ -112,6 +112,30 @@ pub fn seaLevelPressure(station_hpa: f64, elevation_m: f64, temperature_c: f64) 
     return station_hpa * std.math.pow(f64, base, exponent);
 }
 
+/// Estimate atmospheric pressure in hectopascals at a given altitude above sea level
+/// using the International Standard Atmosphere (ISA) barometric formula.
+pub fn pressureAtAltitude(sea_level_hpa: f64, altitude_m: f64) f64 {
+    const t0: f64 = 288.15;
+    const lapse: f64 = 0.0065;
+    const exponent: f64 = 5.25588;
+    const base = 1.0 - lapse * altitude_m / t0;
+    if (base <= 0.0) return 0.0;
+    return sea_level_hpa * std.math.pow(f64, base, exponent);
+}
+
+/// Estimate altitude in meters above sea level from a sea-level-referenced pressure
+/// using the inverse of the ISA barometric formula.
+pub fn altitudeFromPressure(sea_level_hpa: f64, pressure_hpa: f64) f64 {
+    if (sea_level_hpa <= 0.0 or pressure_hpa <= 0.0) return 0.0;
+    const t0: f64 = 288.15;
+    const lapse: f64 = 0.0065;
+    const exponent: f64 = 1.0 / 5.25588;
+    const ratio = pressure_hpa / sea_level_hpa;
+    const base = std.math.pow(f64, ratio, exponent);
+    if (base >= 1.0) return 0.0;
+    return (1.0 - base) * t0 / lapse;
+}
+
 test "pressure unit conversions round trip" {
     const hpa = 1013.25;
 
@@ -136,4 +160,18 @@ test "density altitude is zero at standard conditions" {
 
 test "sea level pressure equals station pressure at sea level" {
     try std.testing.expectApproxEqAbs(@as(f64, 1000.0), seaLevelPressure(1000.0, 0.0, 15.0), 1e-9);
+}
+
+test "pressure at sea level altitude is unchanged" {
+    try std.testing.expectApproxEqAbs(@as(f64, 1013.25), pressureAtAltitude(1013.25, 0.0), 1e-9);
+}
+
+test "pressure decreases with altitude" {
+    try std.testing.expect(pressureAtAltitude(1013.25, 1000.0) < 1013.25);
+}
+
+test "pressure and altitude helpers round trip" {
+    const altitude = 1500.0;
+    const pressure = pressureAtAltitude(1013.25, altitude);
+    try std.testing.expectApproxEqAbs(altitude, altitudeFromPressure(1013.25, pressure), 1e-6);
 }
