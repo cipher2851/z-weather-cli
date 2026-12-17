@@ -90,9 +90,44 @@ pub fn millibarsToHectopascals(mbar: f64) f64 {
     return mbar;
 }
 
+/// Convert hectopascals to inches of water column.
+pub fn hectopascalsToInchesOfWater(hpa: f64) f64 {
+    return hpa * 0.401463133;
+}
+
+/// Convert inches of water column to hectopascals.
+pub fn inchesOfWaterToHectopascals(inh2o: f64) f64 {
+    return inh2o / 0.401463133;
+}
+
+/// Convert hectopascals to millimeters of water column.
+pub fn hectopascalsToMillimetersOfWater(hpa: f64) f64 {
+    return hpa * 10.19716213;
+}
+
+/// Convert millimeters of water column to hectopascals.
+pub fn millimetersOfWaterToHectopascals(mmh2o: f64) f64 {
+    return mmh2o / 10.19716213;
+}
+
+/// Convert hectopascals to centimeters of water column.
+pub fn hectopascalsToCentimetersOfWater(hpa: f64) f64 {
+    return hpa * 1.019716213;
+}
+
+/// Convert centimeters of water column to hectopascals.
+pub fn centimetersOfWaterToHectopascals(cmh2o: f64) f64 {
+    return cmh2o / 1.019716213;
+}
+
 /// Estimate pressure altitude in feet from a station pressure in hectopascals.
 pub fn pressureAltitudeFeet(pressure_hpa: f64) f64 {
     return 145366.45 * (1.0 - std.math.pow(f64, pressure_hpa / 1013.25, 0.190284));
+}
+
+/// Estimate pressure altitude in meters from a station pressure in hectopascals.
+pub fn pressureAltitudeMeters(pressure_hpa: f64) f64 {
+    return pressureAltitudeFeet(pressure_hpa) * 0.3048;
 }
 
 /// Estimate density altitude in feet from pressure and temperature.
@@ -100,6 +135,11 @@ pub fn densityAltitudeFeet(pressure_hpa: f64, temperature_c: f64) f64 {
     const pressure_altitude = pressureAltitudeFeet(pressure_hpa);
     const standard_temperature_c = 15.0 - 0.0019812 * pressure_altitude;
     return pressure_altitude + 120.0 * (temperature_c - standard_temperature_c);
+}
+
+/// Estimate density altitude in meters from pressure and temperature.
+pub fn densityAltitudeMeters(pressure_hpa: f64, temperature_c: f64) f64 {
+    return densityAltitudeFeet(pressure_hpa, temperature_c) * 0.3048;
 }
 
 /// Reduce a station pressure to an approximate sea-level pressure in hectopascals.
@@ -136,6 +176,31 @@ pub fn altitudeFromPressure(sea_level_hpa: f64, pressure_hpa: f64) f64 {
     return (1.0 - base) * t0 / lapse;
 }
 
+/// Standard atmosphere temperature in degrees Celsius at an altitude in meters.
+pub fn standardTemperatureCelsiusAtAltitude(altitude_m: f64) f64 {
+    return 15.0 - 0.0065 * altitude_m;
+}
+
+/// Standard atmosphere temperature in kelvin at an altitude in meters.
+pub fn standardTemperatureKelvinAtAltitude(altitude_m: f64) f64 {
+    return standardTemperatureCelsiusAtAltitude(altitude_m) + 273.15;
+}
+
+/// Standard atmosphere air density in kilograms per cubic meter at an altitude in meters.
+pub fn standardAirDensityAtAltitude(altitude_m: f64) f64 {
+    const pressure = pressureAtAltitude(1013.25, altitude_m);
+    const temperature = standardTemperatureKelvinAtAltitude(altitude_m);
+    if (temperature <= 0.0) return 0.0;
+    return pressure * 100.0 / (287.058 * temperature);
+}
+
+/// Estimate dry air density in kilograms per cubic meter from pressure and temperature.
+pub fn airDensity(pressure_hpa: f64, temperature_c: f64) f64 {
+    const temperature_k = temperature_c + 273.15;
+    if (temperature_k <= 0.0) return 0.0;
+    return pressure_hpa * 100.0 / (287.058 * temperature_k);
+}
+
 test "pressure unit conversions round trip" {
     const hpa = 1013.25;
 
@@ -148,6 +213,9 @@ test "pressure unit conversions round trip" {
     try std.testing.expectApproxEqAbs(hpa, barsToHectopascals(hectopascalsToBars(hpa)), 1e-9);
     try std.testing.expectApproxEqAbs(hpa, psiToHectopascals(hectopascalsToPsi(hpa)), 1e-9);
     try std.testing.expectApproxEqAbs(hpa, torrToHectopascals(hectopascalsToTorr(hpa)), 1e-9);
+    try std.testing.expectApproxEqAbs(hpa, inchesOfWaterToHectopascals(hectopascalsToInchesOfWater(hpa)), 1e-9);
+    try std.testing.expectApproxEqAbs(hpa, millimetersOfWaterToHectopascals(hectopascalsToMillimetersOfWater(hpa)), 1e-9);
+    try std.testing.expectApproxEqAbs(hpa, centimetersOfWaterToHectopascals(hectopascalsToCentimetersOfWater(hpa)), 1e-9);
 }
 
 test "pressure altitude is zero at standard sea level pressure" {
@@ -174,4 +242,19 @@ test "pressure and altitude helpers round trip" {
     const altitude = 1500.0;
     const pressure = pressureAtAltitude(1013.25, altitude);
     try std.testing.expectApproxEqAbs(altitude, altitudeFromPressure(1013.25, pressure), 1e-6);
+}
+
+test "metric altitude helpers scale feet helpers" {
+    try std.testing.expectApproxEqAbs(pressureAltitudeFeet(850.0) * 0.3048, pressureAltitudeMeters(850.0), 1e-9);
+    try std.testing.expectApproxEqAbs(densityAltitudeFeet(850.0, 20.0) * 0.3048, densityAltitudeMeters(850.0, 20.0), 1e-9);
+}
+
+test "standard atmosphere values at sea level" {
+    try std.testing.expectApproxEqAbs(@as(f64, 15.0), standardTemperatureCelsiusAtAltitude(0.0), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 288.15), standardTemperatureKelvinAtAltitude(0.0), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 1.225), standardAirDensityAtAltitude(0.0), 1e-3);
+}
+
+test "air density increases with pressure" {
+    try std.testing.expect(airDensity(1013.25, 15.0) > airDensity(850.0, 15.0));
 }
