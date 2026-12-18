@@ -201,6 +201,27 @@ pub fn airDensity(pressure_hpa: f64, temperature_c: f64) f64 {
     return pressure_hpa * 100.0 / (287.058 * temperature_k);
 }
 
+/// Estimate the atmospheric scale height in meters for a given temperature.
+pub fn scaleHeightMeters(temperature_c: f64) f64 {
+    const temperature_k = temperature_c + 273.15;
+    if (temperature_k <= 0.0) return 0.0;
+    const gas_constant_dry_air: f64 = 287.058;
+    const gravity: f64 = 9.80665;
+    return gas_constant_dry_air * temperature_k / gravity;
+}
+
+/// Estimate the height difference in meters between two pressure levels using the
+/// hypsometric equation and a mean layer temperature in degrees Celsius.
+pub fn hypsometricHeightMeters(p_bottom_hpa: f64, p_top_hpa: f64, mean_temperature_c: f64) f64 {
+    if (p_bottom_hpa <= 0.0 or p_top_hpa <= 0.0 or p_bottom_hpa <= p_top_hpa) return 0.0;
+    const mean_temperature_k = mean_temperature_c + 273.15;
+    if (mean_temperature_k <= 0.0) return 0.0;
+    const gas_constant_dry_air: f64 = 287.058;
+    const gravity: f64 = 9.80665;
+    const scale_height = gas_constant_dry_air * mean_temperature_k / gravity;
+    return scale_height * @log(p_bottom_hpa / p_top_hpa);
+}
+
 test "pressure unit conversions round trip" {
     const hpa = 1013.25;
 
@@ -257,4 +278,16 @@ test "standard atmosphere values at sea level" {
 
 test "air density increases with pressure" {
     try std.testing.expect(airDensity(1013.25, 15.0) > airDensity(850.0, 15.0));
+}
+
+test "scale height is positive at standard temperature" {
+    const scale_height = scaleHeightMeters(15.0);
+    try std.testing.expect(scale_height > 8000.0);
+    try std.testing.expect(scale_height < 9000.0);
+}
+
+test "hypsometric height between 1000 and 500 hPa" {
+    const height = hypsometricHeightMeters(1000.0, 500.0, 0.0);
+    try std.testing.expect(height > 5500.0);
+    try std.testing.expect(height < 5600.0);
 }
