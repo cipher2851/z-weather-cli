@@ -222,6 +222,74 @@ pub fn hypsometricHeightMeters(p_bottom_hpa: f64, p_top_hpa: f64, mean_temperatu
     return scale_height * @log(p_bottom_hpa / p_top_hpa);
 }
 
+/// Saturation vapor pressure in hectopascals at a temperature in degrees Celsius,
+/// using the Tetens formula.
+pub fn saturationVaporPressureHpa(temperature_c: f64) f64 {
+    if (temperature_c <= -237.3) return 0.0;
+    const exponent = (17.27 * temperature_c) / (temperature_c + 237.3);
+    return 6.1078 * std.math.exp(exponent);
+}
+
+/// Vapor pressure in hectopascals from temperature and relative humidity.
+pub fn vaporPressureFromRelativeHumidityHpa(temperature_c: f64, relative_humidity_percent: f64) f64 {
+    return saturationVaporPressureHpa(temperature_c) * relative_humidity_percent / 100.0;
+}
+
+/// Relative humidity in percent from temperature and vapor pressure.
+pub fn relativeHumidityFromVaporPressurePercent(temperature_c: f64, vapor_pressure_hpa: f64) f64 {
+    const saturation = saturationVaporPressureHpa(temperature_c);
+    if (saturation <= 0.0) return 0.0;
+    return 100.0 * vapor_pressure_hpa / saturation;
+}
+
+/// Dew point in degrees Celsius from a vapor pressure in hectopascals.
+pub fn dewPointFromVaporPressureCelsius(vapor_pressure_hpa: f64) f64 {
+    if (vapor_pressure_hpa <= 0.0) return 0.0;
+    const ln_ratio = @log(vapor_pressure_hpa / 6.1078);
+    const denominator = 17.27 - ln_ratio;
+    if (denominator == 0.0) return 0.0;
+    return 237.3 * ln_ratio / denominator;
+}
+
+/// Dew point in degrees Celsius from temperature and relative humidity.
+pub fn dewPointFromRelativeHumidityCelsius(temperature_c: f64, relative_humidity_percent: f64) f64 {
+    const vapor_pressure = vaporPressureFromRelativeHumidityHpa(temperature_c, relative_humidity_percent);
+    return dewPointFromVaporPressureCelsius(vapor_pressure);
+}
+
+/// Absolute humidity in grams per cubic meter from temperature and relative humidity.
+pub fn absoluteHumidityGramsPerCubicMeter(temperature_c: f64, relative_humidity_percent: f64) f64 {
+    const temperature_k = temperature_c + 273.15;
+    if (temperature_k <= 0.0) return 0.0;
+    const vapor_pressure = vaporPressureFromRelativeHumidityHpa(temperature_c, relative_humidity_percent);
+    return 216.7 * vapor_pressure / temperature_k;
+}
+
+/// Mixing ratio in grams per kilogram from pressure, temperature, and relative humidity.
+pub fn mixingRatioGramsPerKilogram(pressure_hpa: f64, temperature_c: f64, relative_humidity_percent: f64) f64 {
+    const vapor_pressure = vaporPressureFromRelativeHumidityHpa(temperature_c, relative_humidity_percent);
+    if (pressure_hpa <= 0.0 or pressure_hpa <= vapor_pressure) return 0.0;
+    return 1000.0 * 0.621945 * vapor_pressure / (pressure_hpa - vapor_pressure);
+}
+
+/// Approximate lifting condensation level in meters from temperature and dew point.
+pub fn liftingCondensationLevelMeters(temperature_c: f64, dew_point_c: f64) f64 {
+    const difference = temperature_c - dew_point_c;
+    if (difference < 0.0) return 0.0;
+    return 125.0 * difference;
+}
+
+/// Approximate wet-bulb temperature in degrees Celsius from temperature and relative humidity.
+pub fn wetBulbTemperatureCelsius(temperature_c: f64, relative_humidity_percent: f64) f64 {
+    const t = temperature_c;
+    const rh = relative_humidity_percent;
+    return t * std.math.atan(0.151977 * std.math.sqrt(rh + 8.313649)) +
+        std.math.atan(t + rh) -
+        std.math.atan(rh - 1.676331) +
+        0.00391838 * std.math.pow(f64, rh, 1.5) * std.math.atan(0.023101 * rh) -
+        4.686035;
+}
+
 test "pressure unit conversions round trip" {
     const hpa = 1013.25;
 
@@ -290,4 +358,33 @@ test "hypsometric height between 1000 and 500 hPa" {
     const height = hypsometricHeightMeters(1000.0, 500.0, 0.0);
     try std.testing.expect(height > 5500.0);
     try std.testing.expect(height < 5600.0);
+}
+
+test "saturation vapor pressure at zero celsius" {
+    try std.testing.expectApproxEqAbs(@as(f64, 6.1078), saturationVaporPressureHpa(0.0), 1e-4);
+}
+
+test "dew point recovers temperature at saturation" {
+    try std.testing.expectApproxEqAbs(@as(f64, 20.0), dewPointFromRelativeHumidityCelsius(20.0, 100.0), 1e-6);
+}
+
+test "relative humidity round trips through vapor pressure" {
+    const rh = 45.0;
+    const vapor_pressure = vaporPressureFromRelativeHumidityHpa(25.0, rh);
+    try std.testing.expectApproxEqAbs(rh, relativeHumidityFromVaporPressurePercent(25.0, vapor_pressure), 1e-9);
+}
+
+test "mixing ratio is positive" {
+    try std.testing.expect(mixingRatioGramsPerKilogram(1013.25, 25.0, 50.0) > 0.0);
+}
+
+test "lifting condensation level is zero at saturation" {
+    try std.testing.expectApproxEqAbs(@as(f64, 0.0), liftingCondensationLevelMeters(20.0, 20.0), 1e-9);
+}
+
+test "wet bulb is between dew point and temperature" {
+    const dew_point = dewPointFromRelativeHumidityCelsius(30.0, 50.0);
+    const wet_bulb = wetBulbTemperatureCelsius(30.0, 50.0);
+    try std.testing.expect(wet_bulb > dew_point);
+    try std.testing.expect(wet_bulb < 30.0);
 }
