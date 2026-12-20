@@ -290,6 +290,66 @@ pub fn wetBulbTemperatureCelsius(temperature_c: f64, relative_humidity_percent: 
         4.686035;
 }
 
+/// Difference between air temperature and dew point in degrees Celsius.
+pub fn dewPointDepressionCelsius(temperature_c: f64, dew_point_c: f64) f64 {
+    return temperature_c - dew_point_c;
+}
+
+/// Relative humidity in percent estimated from temperature and dew point.
+pub fn relativeHumidityFromDewPointPercent(temperature_c: f64, dew_point_c: f64) f64 {
+    const saturation_at_dew_point = saturationVaporPressureHpa(dew_point_c);
+    const saturation_at_temperature = saturationVaporPressureHpa(temperature_c);
+    if (saturation_at_temperature <= 0.0) return 0.0;
+    return 100.0 * saturation_at_dew_point / saturation_at_temperature;
+}
+
+/// Vapor pressure deficit in hectopascals.
+pub fn vaporPressureDeficitHpa(temperature_c: f64, relative_humidity_percent: f64) f64 {
+    const saturation = saturationVaporPressureHpa(temperature_c);
+    const actual = vaporPressureFromRelativeHumidityHpa(temperature_c, relative_humidity_percent);
+    const deficit = saturation - actual;
+    if (deficit < 0.0) return 0.0;
+    return deficit;
+}
+
+/// Virtual temperature in degrees Celsius from pressure, temperature, and relative humidity.
+pub fn virtualTemperatureCelsius(pressure_hpa: f64, temperature_c: f64, relative_humidity_percent: f64) f64 {
+    const temperature_k = temperature_c + 273.15;
+    if (temperature_k <= 0.0 or pressure_hpa <= 0.0) return temperature_c;
+    const vapor_pressure = vaporPressureFromRelativeHumidityHpa(temperature_c, relative_humidity_percent);
+    const gas_constant_ratio: f64 = 287.058 / 461.495;
+    const denominator = 1.0 - (1.0 - gas_constant_ratio) * vapor_pressure / pressure_hpa;
+    if (denominator <= 0.0) return temperature_c;
+    return temperature_k / denominator - 273.15;
+}
+
+/// Potential temperature in degrees Celsius from pressure and temperature.
+pub fn potentialTemperatureCelsius(pressure_hpa: f64, temperature_c: f64) f64 {
+    const temperature_k = temperature_c + 273.15;
+    if (temperature_k <= 0.0 or pressure_hpa <= 0.0) return temperature_c;
+    const exponent: f64 = 287.058 / 1004.685;
+    return temperature_k * std.math.pow(f64, 1000.0 / pressure_hpa, exponent) - 273.15;
+}
+
+/// Virtual potential temperature in degrees Celsius from pressure, temperature, and relative humidity.
+pub fn virtualPotentialTemperatureCelsius(pressure_hpa: f64, temperature_c: f64, relative_humidity_percent: f64) f64 {
+    return potentialTemperatureCelsius(pressure_hpa, virtualTemperatureCelsius(pressure_hpa, temperature_c, relative_humidity_percent));
+}
+
+/// Saturation mixing ratio in grams per kilogram from pressure and temperature.
+pub fn saturationMixingRatioGramsPerKilogram(pressure_hpa: f64, temperature_c: f64) f64 {
+    return mixingRatioGramsPerKilogram(pressure_hpa, temperature_c, 100.0);
+}
+
+/// Specific humidity in grams per kilogram from pressure, temperature, and relative humidity.
+pub fn specificHumidityGramsPerKilogram(pressure_hpa: f64, temperature_c: f64, relative_humidity_percent: f64) f64 {
+    const vapor_pressure = vaporPressureFromRelativeHumidityHpa(temperature_c, relative_humidity_percent);
+    if (pressure_hpa <= 0.0) return 0.0;
+    const denominator = pressure_hpa - (1.0 - 0.621945) * vapor_pressure;
+    if (denominator <= 0.0) return 0.0;
+    return 1000.0 * 0.621945 * vapor_pressure / denominator;
+}
+
 test "pressure unit conversions round trip" {
     const hpa = 1013.25;
 
@@ -387,4 +447,51 @@ test "wet bulb is between dew point and temperature" {
     const wet_bulb = wetBulbTemperatureCelsius(30.0, 50.0);
     try std.testing.expect(wet_bulb > dew_point);
     try std.testing.expect(wet_bulb < 30.0);
+}
+
+test "dew point depression is zero at saturation" {
+    try std.testing.expectApproxEqAbs(@as(f64, 0.0), dewPointDepressionCelsius(20.0, 20.0), 1e-9);
+}
+
+test "relative humidity from dew point round trips" {
+    const rh = 45.0;
+    const dew_point = dewPointFromRelativeHumidityCelsius(25.0, rh);
+    try std.testing.expectApproxEqAbs(rh, relativeHumidityFromDewPointPercent(25.0, dew_point), 1e-6);
+}
+
+test "vapor pressure deficit is zero at saturation" {
+    try std.testing.expectApproxEqAbs(@as(f64, 0.0), vaporPressureDeficitHpa(25.0, 100.0), 1e-9);
+}
+
+test "virtual temperature exceeds air temperature at high humidity" {
+    const virtual_temperature = virtualTemperatureCelsius(1013.25, 25.0, 50.0);
+    try std.testing.expect(virtual_temperature > 25.0);
+    try std.testing.expect(virtual_temperature < 28.0);
+}
+
+test "potential temperature equals temperature at 1000 hPa" {
+    try std.testing.expectApproxEqAbs(@as(f64, 25.0), potentialTemperatureCelsius(1000.0, 25.0), 1e-9);
+}
+
+test "potential temperature increases below 1000 hPa" {
+    try std.testing.expect(potentialTemperatureCelsius(850.0, 25.0) > 25.0);
+}
+
+test "virtual potential temperature exceeds potential temperature at high humidity" {
+    const potential_temperature = potentialTemperatureCelsius(1013.25, 25.0);
+    const virtual_potential_temperature = virtualPotentialTemperatureCelsius(1013.25, 25.0, 50.0);
+    try std.testing.expect(virtual_potential_temperature > potential_temperature);
+}
+
+test "saturation mixing ratio exceeds humid mixing ratio" {
+    const saturation_mixing_ratio = saturationMixingRatioGramsPerKilogram(1013.25, 25.0);
+    const humid_mixing_ratio = mixingRatioGramsPerKilogram(1013.25, 25.0, 50.0);
+    try std.testing.expect(saturation_mixing_ratio > humid_mixing_ratio);
+}
+
+test "specific humidity is less than mixing ratio" {
+    const specific_humidity = specificHumidityGramsPerKilogram(1013.25, 25.0, 50.0);
+    const mixing_ratio = mixingRatioGramsPerKilogram(1013.25, 25.0, 50.0);
+    try std.testing.expect(specific_humidity > 0.0);
+    try std.testing.expect(specific_humidity < mixing_ratio);
 }
