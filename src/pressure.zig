@@ -350,6 +350,89 @@ pub fn specificHumidityGramsPerKilogram(pressure_hpa: f64, temperature_c: f64, r
     return 1000.0 * 0.621945 * vapor_pressure / denominator;
 }
 
+/// Dry adiabatic lapse rate in degrees Celsius per kilometer.
+pub fn dryAdiabaticLapseRateCelsiusPerKilometer() f64 {
+    const gravity: f64 = 9.80665;
+    const specific_heat_dry_air: f64 = 1004.685;
+    return gravity / specific_heat_dry_air * 1000.0;
+}
+
+/// Saturated moist adiabatic lapse rate in degrees Celsius per kilometer.
+pub fn moistAdiabaticLapseRateCelsiusPerKilometer(temperature_c: f64, pressure_hpa: f64) f64 {
+    const temperature_k = temperature_c + 273.15;
+    if (temperature_k <= 0.0 or pressure_hpa <= 0.0) return 0.0;
+
+    const saturation_mixing_ratio = saturationMixingRatioGramsPerKilogram(pressure_hpa, temperature_c) / 1000.0;
+    const latent_heat_vaporization: f64 = 2501000.0;
+    const gas_constant_dry_air: f64 = 287.058;
+    const gas_constant_water_vapor: f64 = 461.495;
+    const specific_heat_dry_air: f64 = 1004.685;
+    const gravity: f64 = 9.80665;
+
+    const numerator = gravity / specific_heat_dry_air *
+        (1.0 + latent_heat_vaporization * saturation_mixing_ratio / (gas_constant_dry_air * temperature_k));
+    const denominator = 1.0 +
+        (latent_heat_vaporization * latent_heat_vaporization * saturation_mixing_ratio) /
+        (specific_heat_dry_air * gas_constant_water_vapor * temperature_k * temperature_k);
+    if (denominator <= 0.0) return 0.0;
+    return numerator / denominator * 1000.0;
+}
+
+/// Equivalent potential temperature in degrees Celsius.
+pub fn equivalentPotentialTemperatureCelsius(pressure_hpa: f64, temperature_c: f64, relative_humidity_percent: f64) f64 {
+    const temperature_k = temperature_c + 273.15;
+    if (temperature_k <= 0.0 or pressure_hpa <= 0.0) return temperature_c;
+
+    const dew_point = dewPointFromRelativeHumidityCelsius(temperature_c, relative_humidity_percent);
+    const lifting_condensation_temperature_c = temperature_c - 1.22 * (temperature_c - dew_point);
+    const lifting_condensation_temperature_k = lifting_condensation_temperature_c + 273.15;
+    if (lifting_condensation_temperature_k <= 0.0) return temperature_c;
+
+    const mixing_ratio_kgkg = mixingRatioGramsPerKilogram(pressure_hpa, temperature_c, relative_humidity_percent) / 1000.0;
+    const potential_temperature_k = potentialTemperatureCelsius(pressure_hpa, temperature_c) + 273.15;
+    const exponent = (3.376 / lifting_condensation_temperature_k - 0.00254) *
+        (mixing_ratio_kgkg * 1000.0) *
+        (1.0 + 0.81 * mixing_ratio_kgkg);
+    return potential_temperature_k * std.math.exp(exponent) - 273.15;
+}
+
+/// Wet-bulb potential temperature in degrees Celsius.
+pub fn wetBulbPotentialTemperatureCelsius(pressure_hpa: f64, temperature_c: f64, relative_humidity_percent: f64) f64 {
+    const wet_bulb = wetBulbTemperatureCelsius(temperature_c, relative_humidity_percent);
+    return potentialTemperatureCelsius(pressure_hpa, wet_bulb);
+}
+
+/// Density potential temperature in degrees Celsius.
+pub fn densityPotentialTemperatureCelsius(pressure_hpa: f64, temperature_c: f64, relative_humidity_percent: f64) f64 {
+    const temperature_k = temperature_c + 273.15;
+    if (temperature_k <= 0.0 or pressure_hpa <= 0.0) return temperature_c;
+
+    const mixing_ratio_kgkg = mixingRatioGramsPerKilogram(pressure_hpa, temperature_c, relative_humidity_percent) / 1000.0;
+    const potential_temperature_k = potentialTemperatureCelsius(pressure_hpa, temperature_c) + 273.15;
+    const denominator = 1.0 + mixing_ratio_kgkg;
+    if (denominator <= 0.0) return temperature_c;
+    const factor = (1.0 + mixing_ratio_kgkg / 0.621945) / denominator;
+    return potential_temperature_k * factor - 273.15;
+}
+
+/// Approximate lifting condensation level temperature in degrees Celsius.
+pub fn liftingCondensationLevelTemperatureCelsius(temperature_c: f64, dew_point_c: f64) f64 {
+    const difference = temperature_c - dew_point_c;
+    if (difference < 0.0) return temperature_c;
+    return temperature_c - 1.22 * difference;
+}
+
+/// Approximate lifting condensation level pressure in hectopascals.
+pub fn liftingCondensationLevelPressureHpa(pressure_hpa: f64, temperature_c: f64, dew_point_c: f64) f64 {
+    const temperature_k = temperature_c + 273.15;
+    if (temperature_k <= 0.0 or pressure_hpa <= 0.0) return pressure_hpa;
+
+    const lifting_temperature_k = liftingCondensationLevelTemperatureCelsius(temperature_c, dew_point_c) + 273.15;
+    if (lifting_temperature_k <= 0.0 or lifting_temperature_k > temperature_k) return pressure_hpa;
+    const exponent: f64 = 1004.685 / 287.058;
+    return pressure_hpa * std.math.pow(f64, lifting_temperature_k / temperature_k, exponent);
+}
+
 test "pressure unit conversions round trip" {
     const hpa = 1013.25;
 
@@ -494,4 +577,48 @@ test "specific humidity is less than mixing ratio" {
     const mixing_ratio = mixingRatioGramsPerKilogram(1013.25, 25.0, 50.0);
     try std.testing.expect(specific_humidity > 0.0);
     try std.testing.expect(specific_humidity < mixing_ratio);
+}
+
+test "dry adiabatic lapse rate is standard" {
+    try std.testing.expectApproxEqAbs(@as(f64, 9.76), dryAdiabaticLapseRateCelsiusPerKilometer(), 0.02);
+}
+
+test "moist adiabatic lapse rate is positive and below dry rate" {
+    const dry_rate = dryAdiabaticLapseRateCelsiusPerKilometer();
+    const moist_rate = moistAdiabaticLapseRateCelsiusPerKilometer(20.0, 1013.25);
+    try std.testing.expect(moist_rate > 0.0);
+    try std.testing.expect(moist_rate < dry_rate);
+}
+
+test "equivalent potential temperature exceeds potential temperature" {
+    const potential_temperature = potentialTemperatureCelsius(1000.0, 20.0);
+    const equivalent_potential_temperature = equivalentPotentialTemperatureCelsius(1000.0, 20.0, 50.0);
+    try std.testing.expect(equivalent_potential_temperature > potential_temperature);
+}
+
+test "wet-bulb potential temperature is between dew point and air temperature" {
+    const dew_point = dewPointFromRelativeHumidityCelsius(20.0, 50.0);
+    const wet_bulb_potential = wetBulbPotentialTemperatureCelsius(1013.25, 20.0, 50.0);
+    try std.testing.expect(wet_bulb_potential > dew_point);
+    try std.testing.expect(wet_bulb_potential < 20.0);
+}
+
+test "density potential temperature exceeds potential temperature at high humidity" {
+    const potential_temperature = potentialTemperatureCelsius(1013.25, 25.0);
+    const density_potential_temperature = densityPotentialTemperatureCelsius(1013.25, 25.0, 50.0);
+    try std.testing.expect(density_potential_temperature > potential_temperature);
+}
+
+test "lifting condensation level temperature is below air temperature" {
+    const dew_point = dewPointFromRelativeHumidityCelsius(20.0, 50.0);
+    const lifting_temperature = liftingCondensationLevelTemperatureCelsius(20.0, dew_point);
+    try std.testing.expect(lifting_temperature < 20.0);
+    try std.testing.expect(lifting_temperature > dew_point);
+}
+
+test "lifting condensation level pressure is below station pressure" {
+    const dew_point = dewPointFromRelativeHumidityCelsius(20.0, 50.0);
+    const lifting_pressure = liftingCondensationLevelPressureHpa(1013.25, 20.0, dew_point);
+    try std.testing.expect(lifting_pressure > 0.0);
+    try std.testing.expect(lifting_pressure < 1013.25);
 }
