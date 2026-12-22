@@ -433,6 +433,224 @@ pub fn liftingCondensationLevelPressureHpa(pressure_hpa: f64, temperature_c: f64
     return pressure_hpa * std.math.pow(f64, lifting_temperature_k / temperature_k, exponent);
 }
 
+/// Estimate a parcel's temperature in degrees Celsius after it is lifted to another
+/// pressure level. Dry adiabatic ascent is used below the lifting condensation
+/// level and a pseudoadiabatic, equivalent-potential-temperature-conserving ascent
+/// is used above it.
+pub fn parcelTemperatureAtPressure(start_pressure_hpa: f64, start_temperature_c: f64, start_dew_point_c: f64, target_pressure_hpa: f64) f64 {
+    if (start_pressure_hpa <= 0.0 or target_pressure_hpa <= 0.0) return start_temperature_c;
+
+    const lcl_pressure = liftingCondensationLevelPressureHpa(start_pressure_hpa, start_temperature_c, start_dew_point_c);
+    const lcl_temperature = liftingCondensationLevelTemperatureCelsius(start_temperature_c, start_dew_point_c);
+
+    if (target_pressure_hpa >= lcl_pressure) {
+        const exponent: f64 = 287.058 / 1004.685;
+        return (start_temperature_c + 273.15) * std.math.pow(f64, target_pressure_hpa / start_pressure_hpa, exponent) - 273.15;
+    }
+
+    const theta_e = equivalentPotentialTemperatureCelsius(lcl_pressure, lcl_temperature, 100.0);
+
+    var low: f64 = -120.0;
+    var high: f64 = 120.0;
+    while (equivalentPotentialTemperatureCelsius(target_pressure_hpa, high, 100.0) < theta_e and high < 200.0) {
+        high += 20.0;
+    }
+    while (equivalentPotentialTemperatureCelsius(target_pressure_hpa, low, 100.0) > theta_e and low > -200.0) {
+        low -= 20.0;
+    }
+
+    var iteration: usize = 0;
+    while (iteration < 100) : (iteration += 1) {
+        const mid = (low + high) / 2.0;
+        const value = equivalentPotentialTemperatureCelsius(target_pressure_hpa, mid, 100.0);
+        if (value > theta_e) {
+            high = mid;
+        } else {
+            low = mid;
+        }
+    }
+    return (low + high) / 2.0;
+}
+
+/// Showalter index. A parcel is lifted from 850 hPa to 500 hPa.
+pub fn showalterIndex(temperature_850_c: f64, dew_point_850_c: f64, temperature_500_c: f64) f64 {
+    const parcel_temperature_500 = parcelTemperatureAtPressure(850.0, temperature_850_c, dew_point_850_c, 500.0);
+    return temperature_500_c - parcel_temperature_500;
+}
+
+/// Lifted index for a surface parcel and the 500 hPa environment temperature.
+pub fn liftedIndex(surface_pressure_hpa: f64, surface_temperature_c: f64, surface_dew_point_c: f64, temperature_500_c: f64) f64 {
+    const parcel_temperature_500 = parcelTemperatureAtPressure(surface_pressure_hpa, surface_temperature_c, surface_dew_point_c, 500.0);
+    return temperature_500_c - parcel_temperature_500;
+}
+
+/// K index from temperatures and dew points at 850, 700, and 500 hPa.
+pub fn kIndex(temperature_850_c: f64, dew_point_850_c: f64, temperature_700_c: f64, dew_point_700_c: f64, temperature_500_c: f64) f64 {
+    return (temperature_850_c - temperature_500_c) + dew_point_850_c - (temperature_700_c - dew_point_700_c);
+}
+
+/// Vertical totals index.
+pub fn verticalTotalsIndex(temperature_850_c: f64, temperature_500_c: f64) f64 {
+    return temperature_850_c - temperature_500_c;
+}
+
+/// Cross totals index.
+pub fn crossTotalsIndex(dew_point_850_c: f64, temperature_500_c: f64) f64 {
+    return dew_point_850_c - temperature_500_c;
+}
+
+/// Total totals index.
+pub fn totalTotalsIndex(temperature_850_c: f64, dew_point_850_c: f64, temperature_500_c: f64) f64 {
+    return temperature_850_c + dew_point_850_c - 2.0 * temperature_500_c;
+}
+
+/// Cloud base height in meters from temperature and dew point.
+pub fn cloudBaseHeightMeters(temperature_c: f64, dew_point_c: f64) f64 {
+    return liftingCondensationLevelMeters(temperature_c, dew_point_c);
+}
+
+/// Cloud base height in feet from temperature and dew point.
+pub fn cloudBaseHeightFeet(temperature_c: f64, dew_point_c: f64) f64 {
+    return cloudBaseHeightMeters(temperature_c, dew_point_c) * 3.280839895;
+}
+
+/// Dry Brunt-Vaisala frequency squared in inverse seconds squared.
+pub fn dryBruntVaisalaFrequencySquared(temperature_k: f64, environmental_lapse_rate_c_per_km: f64) f64 {
+    if (temperature_k <= 0.0) return 0.0;
+    const dry_rate = dryAdiabaticLapseRateCelsiusPerKilometer();
+    return 9.80665 / temperature_k * (dry_rate - environmental_lapse_rate_c_per_km) / 1000.0;
+}
+
+/// Estimate freezing level height in meters from a surface temperature and lapse rate.
+pub fn freezingLevelHeightMeters(surface_temperature_c: f64, lapse_rate_c_per_km: f64) f64 {
+    if (surface_temperature_c <= 0.0 or lapse_rate_c_per_km <= 0.0) return 0.0;
+    return surface_temperature_c / lapse_rate_c_per_km * 1000.0;
+}
+
+/// Convective available potential energy in joules per kilogram for a sounding.
+pub fn convectiveAvailablePotentialEnergyJoulesPerKilogram(
+    pressures_hpa: []const f64,
+    temperatures_c: []const f64,
+    dew_points_c: []const f64,
+    parcel_pressure_hpa: f64,
+    parcel_temperature_c: f64,
+    parcel_dew_point_c: f64,
+) f64 {
+    if (pressures_hpa.len < 2 or pressures_hpa.len != temperatures_c.len or pressures_hpa.len != dew_points_c.len) return 0.0;
+
+    const parcel_lcl_pressure = liftingCondensationLevelPressureHpa(parcel_pressure_hpa, parcel_temperature_c, parcel_dew_point_c);
+    const parcel_relative_humidity = relativeHumidityFromDewPointPercent(parcel_temperature_c, parcel_dew_point_c);
+    const parcel_mixing_ratio_gkg = mixingRatioGramsPerKilogram(parcel_pressure_hpa, parcel_temperature_c, parcel_relative_humidity);
+
+    var cape: f64 = 0.0;
+    var i: usize = 0;
+    while (i + 1 < pressures_hpa.len) : (i += 1) {
+        const p1 = pressures_hpa[i];
+        const p2 = pressures_hpa[i + 1];
+        if (p1 <= 0.0 or p2 <= 0.0 or p1 <= p2) continue;
+
+        const env_t1 = temperatures_c[i];
+        const env_t2 = temperatures_c[i + 1];
+        const env_td1 = dew_points_c[i];
+        const env_td2 = dew_points_c[i + 1];
+
+        const env_rh1 = relativeHumidityFromDewPointPercent(env_t1, env_td1);
+        const env_rh2 = relativeHumidityFromDewPointPercent(env_t2, env_td2);
+        const env_tv1 = virtualTemperatureCelsius(p1, env_t1, env_rh1) + 273.15;
+        const env_tv2 = virtualTemperatureCelsius(p2, env_t2, env_rh2) + 273.15;
+
+        const parcel_t1 = parcelTemperatureAtPressure(parcel_pressure_hpa, parcel_temperature_c, parcel_dew_point_c, p1);
+        const parcel_t2 = parcelTemperatureAtPressure(parcel_pressure_hpa, parcel_temperature_c, parcel_dew_point_c, p2);
+
+        const parcel_rh1 = if (p1 >= parcel_lcl_pressure) blk: {
+            const mixing_ratio_kgkg = parcel_mixing_ratio_gkg / 1000.0;
+            const vapor_pressure = p1 * mixing_ratio_kgkg / (0.621945 + mixing_ratio_kgkg);
+            const saturation = saturationVaporPressureHpa(parcel_t1);
+            break :blk if (saturation <= 0.0) 0.0 else 100.0 * vapor_pressure / saturation;
+        } else 100.0;
+        const parcel_rh2 = if (p2 >= parcel_lcl_pressure) blk: {
+            const mixing_ratio_kgkg = parcel_mixing_ratio_gkg / 1000.0;
+            const vapor_pressure = p2 * mixing_ratio_kgkg / (0.621945 + mixing_ratio_kgkg);
+            const saturation = saturationVaporPressureHpa(parcel_t2);
+            break :blk if (saturation <= 0.0) 0.0 else 100.0 * vapor_pressure / saturation;
+        } else 100.0;
+
+        const parcel_tv1 = virtualTemperatureCelsius(p1, parcel_t1, parcel_rh1) + 273.15;
+        const parcel_tv2 = virtualTemperatureCelsius(p2, parcel_t2, parcel_rh2) + 273.15;
+
+        const thickness = hypsometricHeightMeters(p1, p2, (env_t1 + env_t2) / 2.0);
+        if (thickness <= 0.0) continue;
+
+        const buoyancy1 = 9.80665 * (parcel_tv1 - env_tv1) / env_tv1;
+        const buoyancy2 = 9.80665 * (parcel_tv2 - env_tv2) / env_tv2;
+        const layer_value = (buoyancy1 + buoyancy2) / 2.0 * thickness;
+        if (layer_value > 0.0) cape += layer_value;
+    }
+    return cape;
+}
+
+/// Convective inhibition in joules per kilogram for a sounding.
+pub fn convectiveInhibitionJoulesPerKilogram(
+    pressures_hpa: []const f64,
+    temperatures_c: []const f64,
+    dew_points_c: []const f64,
+    parcel_pressure_hpa: f64,
+    parcel_temperature_c: f64,
+    parcel_dew_point_c: f64,
+) f64 {
+    if (pressures_hpa.len < 2 or pressures_hpa.len != temperatures_c.len or pressures_hpa.len != dew_points_c.len) return 0.0;
+
+    const parcel_lcl_pressure = liftingCondensationLevelPressureHpa(parcel_pressure_hpa, parcel_temperature_c, parcel_dew_point_c);
+    const parcel_relative_humidity = relativeHumidityFromDewPointPercent(parcel_temperature_c, parcel_dew_point_c);
+    const parcel_mixing_ratio_gkg = mixingRatioGramsPerKilogram(parcel_pressure_hpa, parcel_temperature_c, parcel_relative_humidity);
+
+    var cin: f64 = 0.0;
+    var i: usize = 0;
+    while (i + 1 < pressures_hpa.len) : (i += 1) {
+        const p1 = pressures_hpa[i];
+        const p2 = pressures_hpa[i + 1];
+        if (p1 <= 0.0 or p2 <= 0.0 or p1 <= p2) continue;
+
+        const env_t1 = temperatures_c[i];
+        const env_t2 = temperatures_c[i + 1];
+        const env_td1 = dew_points_c[i];
+        const env_td2 = dew_points_c[i + 1];
+
+        const env_rh1 = relativeHumidityFromDewPointPercent(env_t1, env_td1);
+        const env_rh2 = relativeHumidityFromDewPointPercent(env_t2, env_td2);
+        const env_tv1 = virtualTemperatureCelsius(p1, env_t1, env_rh1) + 273.15;
+        const env_tv2 = virtualTemperatureCelsius(p2, env_t2, env_rh2) + 273.15;
+
+        const parcel_t1 = parcelTemperatureAtPressure(parcel_pressure_hpa, parcel_temperature_c, parcel_dew_point_c, p1);
+        const parcel_t2 = parcelTemperatureAtPressure(parcel_pressure_hpa, parcel_temperature_c, parcel_dew_point_c, p2);
+
+        const parcel_rh1 = if (p1 >= parcel_lcl_pressure) blk: {
+            const mixing_ratio_kgkg = parcel_mixing_ratio_gkg / 1000.0;
+            const vapor_pressure = p1 * mixing_ratio_kgkg / (0.621945 + mixing_ratio_kgkg);
+            const saturation = saturationVaporPressureHpa(parcel_t1);
+            break :blk if (saturation <= 0.0) 0.0 else 100.0 * vapor_pressure / saturation;
+        } else 100.0;
+        const parcel_rh2 = if (p2 >= parcel_lcl_pressure) blk: {
+            const mixing_ratio_kgkg = parcel_mixing_ratio_gkg / 1000.0;
+            const vapor_pressure = p2 * mixing_ratio_kgkg / (0.621945 + mixing_ratio_kgkg);
+            const saturation = saturationVaporPressureHpa(parcel_t2);
+            break :blk if (saturation <= 0.0) 0.0 else 100.0 * vapor_pressure / saturation;
+        } else 100.0;
+
+        const parcel_tv1 = virtualTemperatureCelsius(p1, parcel_t1, parcel_rh1) + 273.15;
+        const parcel_tv2 = virtualTemperatureCelsius(p2, parcel_t2, parcel_rh2) + 273.15;
+
+        const thickness = hypsometricHeightMeters(p1, p2, (env_t1 + env_t2) / 2.0);
+        if (thickness <= 0.0) continue;
+
+        const buoyancy1 = 9.80665 * (parcel_tv1 - env_tv1) / env_tv1;
+        const buoyancy2 = 9.80665 * (parcel_tv2 - env_tv2) / env_tv2;
+        const layer_value = (buoyancy1 + buoyancy2) / 2.0 * thickness;
+        if (layer_value < 0.0) cin += layer_value;
+    }
+    return cin;
+}
+
 test "pressure unit conversions round trip" {
     const hpa = 1013.25;
 
@@ -621,4 +839,58 @@ test "lifting condensation level pressure is below station pressure" {
     const lifting_pressure = liftingCondensationLevelPressureHpa(1013.25, 20.0, dew_point);
     try std.testing.expect(lifting_pressure > 0.0);
     try std.testing.expect(lifting_pressure < 1013.25);
+}
+
+test "parcel temperature is unchanged at its starting pressure" {
+    try std.testing.expectApproxEqAbs(@as(f64, 20.0), parcelTemperatureAtPressure(850.0, 20.0, 10.0, 850.0), 1e-9);
+}
+
+test "parcel temperature decreases when lifted" {
+    const lifted = parcelTemperatureAtPressure(850.0, 20.0, 10.0, 500.0);
+    try std.testing.expect(lifted < 20.0);
+    try std.testing.expect(lifted > -80.0);
+}
+
+test "showalter index is finite" {
+    const index = showalterIndex(20.0, 10.0, -10.0);
+    try std.testing.expect(std.math.isFinite(index));
+}
+
+test "lifted index is finite" {
+    const index = liftedIndex(1000.0, 25.0, 15.0, -10.0);
+    try std.testing.expect(std.math.isFinite(index));
+}
+
+test "k index matches its definition" {
+    try std.testing.expectApproxEqAbs(@as(f64, 30.0), kIndex(20.0, 14.0, 10.0, 4.0, -5.0), 1e-12);
+}
+
+test "total totals index matches its definition" {
+    try std.testing.expectApproxEqAbs(@as(f64, 49.0), totalTotalsIndex(20.0, 14.0, -7.5), 1e-12);
+}
+
+test "cloud base height scales with temperature dew point spread" {
+    try std.testing.expectApproxEqAbs(@as(f64, 1250.0), cloudBaseHeightMeters(20.0, 10.0), 1e-9);
+    try std.testing.expect(cloudBaseHeightFeet(20.0, 10.0) > 4000.0);
+}
+
+test "dry brunt-vaisala frequency is positive for stable air" {
+    try std.testing.expect(dryBruntVaisalaFrequencySquared(288.15, 5.0) > 0.0);
+    try std.testing.expect(dryBruntVaisalaFrequencySquared(288.15, 12.0) < 0.0);
+}
+
+test "freezing level height is positive" {
+    try std.testing.expectApproxEqAbs(@as(f64, 2000.0), freezingLevelHeightMeters(20.0, 10.0), 1e-9);
+}
+
+test "cape and cin are finite for a sample sounding" {
+    const pressures = [_]f64{ 1000.0, 925.0, 850.0, 700.0, 500.0, 300.0 };
+    const temperatures = [_]f64{ 28.0, 24.0, 18.0, 10.0, 0.0, -20.0 };
+    const dew_points = [_]f64{ 22.0, 19.0, 14.0, 6.0, -5.0, -30.0 };
+    const cape = convectiveAvailablePotentialEnergyJoulesPerKilogram(&pressures, &temperatures, &dew_points, 1000.0, 30.0, 24.0);
+    const cin = convectiveInhibitionJoulesPerKilogram(&pressures, &temperatures, &dew_points, 1000.0, 30.0, 24.0);
+    try std.testing.expect(std.math.isFinite(cape));
+    try std.testing.expect(std.math.isFinite(cin));
+    try std.testing.expect(cape >= 0.0);
+    try std.testing.expect(cin <= 0.0);
 }
