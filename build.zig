@@ -55,11 +55,29 @@ pub fn build(b: *std.Build) void {
     });
     const run_pressure_tests = b.addRunArtifact(pressure_tests);
 
+    const indices_tests = b.addTest(.{
+        .root_source_file = .{ .path = "src/indices.zig" },
+        .target = target,
+        .optimize = optimize,
+        .filters = if (test_filter.len > 0) &.{test_filter} else &.{},
+    });
+    const run_indices_tests = b.addRunArtifact(indices_tests);
+
+    const indices_helper_tests = b.addTest(.{
+        .root_source_file = .{ .path = "src/indices_test.zig" },
+        .target = target,
+        .optimize = optimize,
+        .filters = if (test_filter.len > 0) &.{test_filter} else &.{},
+    });
+    const run_indices_helper_tests = b.addRunArtifact(indices_helper_tests);
+
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_unit_tests.step);
     test_step.dependOn(&run_weather_tests.step);
     test_step.dependOn(&run_weather_helper_tests.step);
     test_step.dependOn(&run_pressure_tests.step);
+    test_step.dependOn(&run_indices_tests.step);
+    test_step.dependOn(&run_indices_helper_tests.step);
 
     const check_step = b.step("check", "Check that the project compiles");
     check_step.dependOn(&exe.step);
@@ -67,6 +85,8 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&weather_tests.step);
     check_step.dependOn(&weather_helper_tests.step);
     check_step.dependOn(&pressure_tests.step);
+    check_step.dependOn(&indices_tests.step);
+    check_step.dependOn(&indices_helper_tests.step);
 
     const fmt = b.addFmt(.{ .paths = &.{ "build.zig", "src" } });
     const fmt_step = b.step("fmt", "Format source files");
