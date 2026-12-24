@@ -57,3 +57,57 @@ pub fn apparentTemperatureCelsius(temp_c: f64, relative_humidity: f64, wind_kmh:
     if (temp_f <= 50.0) return windChillCelsius(temp_c, wind_kmh);
     return temp_c;
 }
+
+fn clampRelativeHumidity(relative_humidity: f64) f64 {
+    if (relative_humidity < 0.001) return 0.001;
+    if (relative_humidity > 100.0) return 100.0;
+    return relative_humidity;
+}
+
+/// Estimate the dew point in degrees Celsius from air temperature and relative humidity.
+pub fn dewPointCelsius(temp_c: f64, relative_humidity: f64) f64 {
+    const a = 17.27;
+    const b = 237.7;
+    const rh = clampRelativeHumidity(relative_humidity);
+    const alpha = (a * temp_c) / (b + temp_c) + std.math.log(rh / 100.0);
+    return (b * alpha) / (a - alpha);
+}
+
+/// Estimate the saturation vapor pressure contribution in kilopascals.
+pub fn vaporPressureKpa(temp_c: f64, relative_humidity: f64) f64 {
+    const saturation = 6.112 * std.math.exp(17.67 * temp_c / (temp_c + 243.5));
+    const rh = clampRelativeHumidity(relative_humidity);
+    return saturation * rh / 100.0;
+}
+
+/// Estimate the wet-bulb temperature in degrees Celsius using the Stull formula.
+pub fn wetBulbCelsius(temp_c: f64, relative_humidity: f64) f64 {
+    const t = temp_c;
+    const rh = clampRelativeHumidity(relative_humidity);
+    const term1 = t * std.math.atan(0.151977 * std.math.sqrt(rh + 8.313659));
+    const term2 = std.math.atan(t + rh);
+    const term3 = std.math.atan(rh - 1.676331);
+    const term4 = 0.00391838 * std.math.pow(f64, rh, 1.5) * std.math.atan(0.023101 * rh);
+    return term1 + term2 - term3 + term4 - 4.686035;
+}
+
+/// Compute a temperature-humidity index in degrees Celsius.
+pub fn temperatureHumidityIndex(temp_c: f64, relative_humidity: f64) f64 {
+    const rh = clampRelativeHumidity(relative_humidity);
+    return temp_c - (0.55 - 0.0055 * rh) * (temp_c - 14.5);
+}
+
+/// Convert a wind speed in kilometers per hour to a Beaufort scale number.
+pub fn beaufortScale(wind_kmh: f64) u8 {
+    if (wind_kmh < 0.0) return 0;
+    const thresholds = [_]f64{ 1.0, 6.0, 12.0, 20.0, 29.0, 39.0, 50.0, 62.0, 75.0, 89.0, 103.0, 118.0 };
+    var scale: u8 = 0;
+    for (thresholds) |limit| {
+        if (wind_kmh >= limit) {
+            scale += 1;
+        } else {
+            break;
+        }
+    }
+    return scale;
+}
