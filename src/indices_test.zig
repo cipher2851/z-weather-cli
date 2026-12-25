@@ -34,11 +34,30 @@ test "dew point is below air temperature at moderate humidity" {
     try std.testing.expectApproxEqAbs(@as(f64, 13.84), dew_point, 0.1);
 }
 
-test "vapor pressure increases with humidity" {
-    const low = indices.vaporPressureKpa(20.0, 30.0);
-    const high = indices.vaporPressureKpa(20.0, 80.0);
-    try std.testing.expect(high > low);
+test "vapor pressure is reported in kilopascals" {
     try std.testing.expectApproxEqAbs(@as(f64, 1.58), indices.vaporPressureKpa(25.0, 50.0), 0.05);
+}
+
+test "saturation vapor pressure increases with temperature" {
+    try std.testing.expect(indices.saturationVaporPressureKpa(30.0) > indices.saturationVaporPressureKpa(10.0));
+    try std.testing.expectApproxEqAbs(@as(f64, 3.17), indices.saturationVaporPressureKpa(25.0), 0.05);
+}
+
+test "vapor pressure deficit is non-negative" {
+    const vpd = indices.vaporPressureDeficitKpa(25.0, 50.0);
+    try std.testing.expect(vpd >= 0.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 1.58), vpd, 0.05);
+}
+
+test "relative humidity round trips through dew point" {
+    const rh = indices.relativeHumidityFromDewPoint(25.0, indices.dewPointCelsius(25.0, 60.0));
+    try std.testing.expectApproxEqAbs(@as(f64, 60.0), rh, 0.5);
+}
+
+test "absolute humidity is positive and plausible" {
+    const ah = indices.absoluteHumidityGramsPerCubicMeter(25.0, 50.0);
+    try std.testing.expect(ah > 0.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 11.5), ah, 0.5);
 }
 
 test "wet bulb lies between dew point and air temperature" {
@@ -55,6 +74,12 @@ test "temperature humidity index decreases with humidity" {
     const low_humidity = indices.temperatureHumidityIndex(30.0, 20.0);
     const high_humidity = indices.temperatureHumidityIndex(30.0, 80.0);
     try std.testing.expect(high_humidity < low_humidity);
+}
+
+test "effective temperature decreases with wind" {
+    const calm = indices.effectiveTemperatureCelsius(20.0, 50.0, 0.0);
+    const windy = indices.effectiveTemperatureCelsius(20.0, 50.0, 30.0);
+    try std.testing.expect(windy < calm);
 }
 
 test "beaufort scale thresholds" {

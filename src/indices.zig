@@ -73,11 +73,37 @@ pub fn dewPointCelsius(temp_c: f64, relative_humidity: f64) f64 {
     return (b * alpha) / (a - alpha);
 }
 
-/// Estimate the saturation vapor pressure contribution in kilopascals.
+/// Estimate the saturation vapor pressure in kilopascals.
+pub fn saturationVaporPressureKpa(temp_c: f64) f64 {
+    return 0.6112 * std.math.exp(17.67 * temp_c / (temp_c + 243.5));
+}
+
+/// Estimate the actual vapor pressure in kilopascals.
 pub fn vaporPressureKpa(temp_c: f64, relative_humidity: f64) f64 {
-    const saturation = 6.112 * std.math.exp(17.67 * temp_c / (temp_c + 243.5));
     const rh = clampRelativeHumidity(relative_humidity);
-    return saturation * rh / 100.0;
+    return saturationVaporPressureKpa(temp_c) * rh / 100.0;
+}
+
+/// Estimate the vapor pressure deficit in kilopascals.
+pub fn vaporPressureDeficitKpa(temp_c: f64, relative_humidity: f64) f64 {
+    return saturationVaporPressureKpa(temp_c) - vaporPressureKpa(temp_c, relative_humidity);
+}
+
+/// Estimate the relative humidity in percent from air temperature and dew point.
+pub fn relativeHumidityFromDewPoint(temp_c: f64, dew_point_c: f64) f64 {
+    const saturation_at_temp = 6.112 * std.math.exp(17.67 * temp_c / (temp_c + 243.5));
+    const saturation_at_dew_point = 6.112 * std.math.exp(17.67 * dew_point_c / (dew_point_c + 243.5));
+    const rh = 100.0 * saturation_at_dew_point / saturation_at_temp;
+    if (rh < 0.0) return 0.0;
+    if (rh > 100.0) return 100.0;
+    return rh;
+}
+
+/// Estimate the absolute humidity in grams per cubic meter.
+pub fn absoluteHumidityGramsPerCubicMeter(temp_c: f64, relative_humidity: f64) f64 {
+    const rh = clampRelativeHumidity(relative_humidity);
+    const saturation_hpa = 6.112 * std.math.exp(17.67 * temp_c / (temp_c + 243.5));
+    return saturation_hpa * rh * 2.1674 / (273.15 + temp_c);
 }
 
 /// Estimate the wet-bulb temperature in degrees Celsius using the Stull formula.
@@ -95,6 +121,14 @@ pub fn wetBulbCelsius(temp_c: f64, relative_humidity: f64) f64 {
 pub fn temperatureHumidityIndex(temp_c: f64, relative_humidity: f64) f64 {
     const rh = clampRelativeHumidity(relative_humidity);
     return temp_c - (0.55 - 0.0055 * rh) * (temp_c - 14.5);
+}
+
+/// Estimate an effective temperature in degrees Celsius from temperature, humidity, and wind speed.
+pub fn effectiveTemperatureCelsius(temp_c: f64, relative_humidity: f64, wind_kmh: f64) f64 {
+    const rh = clampRelativeHumidity(relative_humidity);
+    const wind_ms = if (wind_kmh < 0.0) 0.0 else wind_kmh / 3.6;
+    const denominator = 0.68 - 0.0014 * rh + 1.0 / (1.76 + 1.4 * std.math.pow(f64, wind_ms, 0.75));
+    return 37.0 - (37.0 - temp_c) / denominator - 0.29 * temp_c * (1.0 - rh / 100.0);
 }
 
 /// Convert a wind speed in kilometers per hour to a Beaufort scale number.
