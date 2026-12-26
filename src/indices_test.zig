@@ -88,3 +88,65 @@ test "beaufort scale thresholds" {
     try std.testing.expectEqual(@as(u8, 6), indices.beaufortScale(45.0));
     try std.testing.expectEqual(@as(u8, 12), indices.beaufortScale(130.0));
 }
+
+test "mixing ratio is positive and increases with humidity" {
+    const dry = indices.mixingRatioKgPerKg(25.0, 30.0, 1013.25);
+    const moist = indices.mixingRatioKgPerKg(25.0, 80.0, 1013.25);
+    try std.testing.expect(moist > dry);
+    try std.testing.expect(dry > 0.0);
+}
+
+test "specific humidity is less than mixing ratio" {
+    const mixing_ratio = indices.mixingRatioKgPerKg(25.0, 50.0, 1013.25);
+    const specific_humidity = indices.specificHumidityKgPerKg(25.0, 50.0, 1013.25);
+    try std.testing.expect(specific_humidity > 0.0);
+    try std.testing.expect(specific_humidity < mixing_ratio);
+}
+
+test "virtual temperature exceeds air temperature for moist air" {
+    const virtual_temperature = indices.virtualTemperatureCelsius(25.0, 50.0, 1013.25);
+    try std.testing.expect(virtual_temperature > 25.0);
+}
+
+test "potential temperature is unchanged at 1000 hPa" {
+    try std.testing.expectApproxEqAbs(@as(f64, 25.0), indices.potentialTemperatureCelsius(25.0, 1000.0), 1e-9);
+}
+
+test "potential temperature increases as pressure decreases" {
+    try std.testing.expect(indices.potentialTemperatureCelsius(25.0, 500.0) > indices.potentialTemperatureCelsius(25.0, 1000.0));
+}
+
+test "cloud base height follows temperature dew point spread" {
+    try std.testing.expectApproxEqAbs(@as(f64, 1250.0), indices.cloudBaseHeightMeters(25.0, 15.0), 1e-12);
+    try std.testing.expectApproxEqAbs(@as(f64, 0.0), indices.cloudBaseHeightMeters(15.0, 20.0), 1e-12);
+}
+
+test "lcl temperature is below surface temperature" {
+    const lcl_temperature = indices.lclTemperatureCelsius(25.0, 50.0);
+    try std.testing.expect(lcl_temperature < 25.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 11.3), lcl_temperature, 1.0);
+}
+
+test "frost point is below air temperature" {
+    const frost_point = indices.frostPointCelsius(-10.0, 80.0);
+    try std.testing.expect(frost_point < -10.0);
+}
+
+test "lapse rate is positive for decreasing temperature with height" {
+    try std.testing.expectApproxEqAbs(@as(f64, 6.5), indices.lapseRateCelsiusPerKm(25.0, 18.5, 1000.0), 1e-12);
+}
+
+test "relative humidity round trips through vapor pressure" {
+    const relative_humidity = indices.relativeHumidityFromVaporPressure(25.0, indices.vaporPressureKpa(25.0, 60.0));
+    try std.testing.expectApproxEqAbs(@as(f64, 60.0), relative_humidity, 1e-9);
+}
+
+test "virtual potential temperature exceeds potential temperature" {
+    const potential_temperature = indices.potentialTemperatureCelsius(25.0, 1013.25);
+    const virtual_potential_temperature = indices.virtualPotentialTemperatureCelsius(25.0, 50.0, 1013.25);
+    try std.testing.expect(virtual_potential_temperature > potential_temperature);
+}
+
+test "dew point spread is non-negative for unsaturated air" {
+    try std.testing.expect(indices.dewPointSpreadCelsius(25.0, 15.0) > 0.0);
+}

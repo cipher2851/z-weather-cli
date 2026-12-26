@@ -145,3 +145,88 @@ pub fn beaufortScale(wind_kmh: f64) u8 {
     }
     return scale;
 }
+
+/// Estimate the mixing ratio in kilograms of water vapor per kilogram of dry air.
+pub fn mixingRatioKgPerKg(temp_c: f64, relative_humidity: f64, pressure_hpa: f64) f64 {
+    const vapor_pressure_hpa = vaporPressureKpa(temp_c, relative_humidity) * 10.0;
+    if (pressure_hpa <= 0.0 or pressure_hpa <= vapor_pressure_hpa) return 0.0;
+    return 0.621945 * vapor_pressure_hpa / (pressure_hpa - vapor_pressure_hpa);
+}
+
+/// Estimate the specific humidity in kilograms of water vapor per kilogram of moist air.
+pub fn specificHumidityKgPerKg(temp_c: f64, relative_humidity: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioKgPerKg(temp_c, relative_humidity, pressure_hpa);
+    return mixing_ratio / (1.0 + mixing_ratio);
+}
+
+/// Estimate the virtual temperature in degrees Celsius.
+pub fn virtualTemperatureCelsius(temp_c: f64, relative_humidity: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioKgPerKg(temp_c, relative_humidity, pressure_hpa);
+    const specific_humidity = mixing_ratio / (1.0 + mixing_ratio);
+    return (temp_c + 273.15) * (1.0 + 0.608 * specific_humidity) - 273.15;
+}
+
+/// Estimate the potential temperature in degrees Celsius.
+pub fn potentialTemperatureCelsius(temp_c: f64, pressure_hpa: f64) f64 {
+    if (pressure_hpa <= 0.0) return temp_c;
+    const temperature_kelvin = temp_c + 273.15;
+    return temperature_kelvin * std.math.pow(f64, 1000.0 / pressure_hpa, 0.2854) - 273.15;
+}
+
+/// Estimate the virtual potential temperature in degrees Celsius.
+pub fn virtualPotentialTemperatureCelsius(temp_c: f64, relative_humidity: f64, pressure_hpa: f64) f64 {
+    const potential_temperature_kelvin = potentialTemperatureCelsius(temp_c, pressure_hpa) + 273.15;
+    const mixing_ratio = mixingRatioKgPerKg(temp_c, relative_humidity, pressure_hpa);
+    const specific_humidity = mixing_ratio / (1.0 + mixing_ratio);
+    return potential_temperature_kelvin * (1.0 + 0.608 * specific_humidity) - 273.15;
+}
+
+/// Estimate the cloud base height in meters from the surface temperature and dew point.
+pub fn cloudBaseHeightMeters(temp_c: f64, dew_point_c: f64) f64 {
+    const spread = temp_c - dew_point_c;
+    if (spread <= 0.0) return 0.0;
+    return spread * 125.0;
+}
+
+/// Estimate the lifting condensation level temperature in degrees Celsius.
+pub fn lclTemperatureCelsius(temp_c: f64, relative_humidity: f64) f64 {
+    const temperature_kelvin = temp_c + 273.15;
+    const vapor_pressure_hpa = vaporPressureKpa(temp_c, relative_humidity) * 10.0;
+    if (vapor_pressure_hpa <= 0.0) return temp_c;
+    const denominator = 3.5 * std.math.log(temperature_kelvin) - std.math.log(vapor_pressure_hpa) - 4.805;
+    if (denominator <= 0.0) return temp_c;
+    return (2840.0 / denominator + 55.0) - 273.15;
+}
+
+/// Estimate the frost point in degrees Celsius from air temperature and relative humidity.
+pub fn frostPointCelsius(temp_c: f64, relative_humidity: f64) f64 {
+    const vapor_pressure_hpa = vaporPressureKpa(temp_c, relative_humidity) * 10.0;
+    if (vapor_pressure_hpa <= 0.0) return temp_c;
+    const ratio = vapor_pressure_hpa / 6.112;
+    if (ratio <= 0.0) return temp_c;
+    const log_ratio = std.math.log(ratio);
+    const denominator = 22.46 - log_ratio;
+    if (denominator == 0.0) return temp_c;
+    return 272.62 * log_ratio / denominator;
+}
+
+/// Compute the environmental lapse rate in degrees Celsius per kilometer.
+pub fn lapseRateCelsiusPerKm(lower_temp_c: f64, upper_temp_c: f64, height_difference_m: f64) f64 {
+    if (height_difference_m == 0.0) return 0.0;
+    return (lower_temp_c - upper_temp_c) / height_difference_m * 1000.0;
+}
+
+/// Estimate relative humidity in percent from air temperature and vapor pressure.
+pub fn relativeHumidityFromVaporPressure(temp_c: f64, vapor_pressure_kpa: f64) f64 {
+    const saturation_pressure = saturationVaporPressureKpa(temp_c);
+    if (saturation_pressure <= 0.0) return 0.0;
+    var relative_humidity = 100.0 * vapor_pressure_kpa / saturation_pressure;
+    if (relative_humidity < 0.0) relative_humidity = 0.0;
+    if (relative_humidity > 100.0) relative_humidity = 100.0;
+    return relative_humidity;
+}
+
+/// Compute the difference between air temperature and dew point.
+pub fn dewPointSpreadCelsius(temp_c: f64, dew_point_c: f64) f64 {
+    return temp_c - dew_point_c;
+}
