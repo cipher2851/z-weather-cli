@@ -230,3 +230,78 @@ pub fn relativeHumidityFromVaporPressure(temp_c: f64, vapor_pressure_kpa: f64) f
 pub fn dewPointSpreadCelsius(temp_c: f64, dew_point_c: f64) f64 {
     return temp_c - dew_point_c;
 }
+
+/// Estimate a mixing ratio from vapor pressure and total pressure.
+pub fn mixingRatioFromVaporPressure(vapor_pressure_hpa: f64, pressure_hpa: f64) f64 {
+    if (pressure_hpa <= 0.0 or vapor_pressure_hpa < 0.0 or vapor_pressure_hpa >= pressure_hpa) return 0.0;
+    return 0.621945 * vapor_pressure_hpa / (pressure_hpa - vapor_pressure_hpa);
+}
+
+/// Estimate vapor pressure from a mixing ratio and total pressure.
+pub fn vaporPressureFromMixingRatio(mixing_ratio: f64, pressure_hpa: f64) f64 {
+    if (mixing_ratio < 0.0 or pressure_hpa <= 0.0) return 0.0;
+    return mixing_ratio * pressure_hpa / (0.621945 + mixing_ratio);
+}
+
+/// Estimate specific humidity from vapor pressure and total pressure.
+pub fn specificHumidityFromVaporPressure(vapor_pressure_hpa: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioFromVaporPressure(vapor_pressure_hpa, pressure_hpa);
+    return mixing_ratio / (1.0 + mixing_ratio);
+}
+
+/// Estimate relative humidity from a mixing ratio.
+pub fn relativeHumidityFromMixingRatio(mixing_ratio: f64, temp_c: f64, pressure_hpa: f64) f64 {
+    const vapor_pressure_kpa = vaporPressureFromMixingRatio(mixing_ratio, pressure_hpa) / 10.0;
+    return relativeHumidityFromVaporPressure(temp_c, vapor_pressure_kpa);
+}
+
+/// Estimate dew point from vapor pressure in kilopascals.
+pub fn dewPointFromVaporPressure(vapor_pressure_kpa: f64) f64 {
+    if (vapor_pressure_kpa <= 0.0) return -273.15;
+    const ratio = vapor_pressure_kpa / 0.6112;
+    if (ratio <= 0.0) return -273.15;
+    const log_ratio = std.math.log(ratio);
+    const denominator = 17.67 - log_ratio;
+    if (denominator == 0.0) return -273.15;
+    return 243.5 * log_ratio / denominator;
+}
+
+/// Convert specific humidity to a mixing ratio.
+pub fn mixingRatioFromSpecificHumidity(specific_humidity: f64) f64 {
+    if (specific_humidity < 0.0 or specific_humidity >= 1.0) return 0.0;
+    return specific_humidity / (1.0 - specific_humidity);
+}
+
+/// Estimate virtual temperature from air temperature and a mixing ratio.
+pub fn virtualTemperatureFromMixingRatio(temp_c: f64, mixing_ratio: f64) f64 {
+    if (mixing_ratio < 0.0) return temp_c;
+    const specific_humidity = mixing_ratio / (1.0 + mixing_ratio);
+    return (temp_c + 273.15) * (1.0 + 0.608 * specific_humidity) - 273.15;
+}
+
+/// Compute the K-index from temperatures and dew points at standard levels.
+pub fn kIndexCelsius(t850_c: f64, t700_c: f64, t500_c: f64, td850_c: f64, td700_c: f64) f64 {
+    return (t850_c - t500_c) + td850_c - (t700_c - td700_c);
+}
+
+/// Compute the total totals index from temperatures and a dew point.
+pub fn totalTotalsIndexCelsius(t850_c: f64, t500_c: f64, td850_c: f64) f64 {
+    return (t850_c - t500_c) + (td850_c - t500_c);
+}
+
+/// Compute a lifted index from observed and parcel temperatures at 500 hPa.
+pub fn liftedIndexCelsius(observed_t500_c: f64, parcel_t500_c: f64) f64 {
+    return observed_t500_c - parcel_t500_c;
+}
+
+/// Estimate equivalent potential temperature using a Bolton-style approximation.
+pub fn equivalentPotentialTemperatureCelsius(temp_c: f64, relative_humidity: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioKgPerKg(temp_c, relative_humidity, pressure_hpa);
+    const potential_temperature_kelvin = potentialTemperatureCelsius(temp_c, pressure_hpa) + 273.15;
+    const lcl_temperature_kelvin = if (lclTemperatureCelsius(temp_c, relative_humidity) + 273.15 > 0.0)
+        lclTemperatureCelsius(temp_c, relative_humidity) + 273.15
+    else
+        temp_c + 273.15;
+    const factor = (3.376 / lcl_temperature_kelvin - 0.00254) * mixing_ratio * (1.0 + 0.81 * mixing_ratio);
+    return potential_temperature_kelvin * std.math.exp(factor) - 273.15;
+}

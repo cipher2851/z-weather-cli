@@ -150,3 +150,61 @@ test "virtual potential temperature exceeds potential temperature" {
 test "dew point spread is non-negative for unsaturated air" {
     try std.testing.expect(indices.dewPointSpreadCelsius(25.0, 15.0) > 0.0);
 }
+
+test "mixing ratio round trips through vapor pressure" {
+    const vapor_pressure_hpa = indices.vaporPressureKpa(25.0, 60.0) * 10.0;
+    const mixing_ratio = indices.mixingRatioFromVaporPressure(vapor_pressure_hpa, 1013.25);
+    try std.testing.expectApproxEqAbs(indices.vaporPressureFromMixingRatio(mixing_ratio, 1013.25), vapor_pressure_hpa, 1e-9);
+}
+
+test "specific humidity from vapor pressure is positive" {
+    const specific_humidity = indices.specificHumidityFromVaporPressure(indices.vaporPressureKpa(25.0, 50.0) * 10.0, 1013.25);
+    try std.testing.expect(specific_humidity > 0.0);
+    try std.testing.expect(specific_humidity < 1.0);
+}
+
+test "relative humidity round trips through mixing ratio" {
+    const mixing_ratio = indices.mixingRatioKgPerKg(25.0, 60.0, 1013.25);
+    const relative_humidity = indices.relativeHumidityFromMixingRatio(mixing_ratio, 25.0, 1013.25);
+    try std.testing.expectApproxEqAbs(@as(f64, 60.0), relative_humidity, 0.5);
+}
+
+test "dew point round trips through vapor pressure" {
+    const vapor_pressure_kpa = indices.vaporPressureKpa(20.0, 55.0);
+    const dew_point = indices.dewPointFromVaporPressure(vapor_pressure_kpa);
+    try std.testing.expectApproxEqAbs(indices.vaporPressureKpa(dew_point, 100.0), vapor_pressure_kpa, 0.05);
+}
+
+test "mixing ratio round trips through specific humidity" {
+    const mixing_ratio = indices.mixingRatioKgPerKg(25.0, 50.0, 1013.25);
+    const specific_humidity = indices.specificHumidityKgPerKg(25.0, 50.0, 1013.25);
+    try std.testing.expectApproxEqAbs(mixing_ratio, indices.mixingRatioFromSpecificHumidity(specific_humidity), 1e-12);
+}
+
+test "virtual temperature from mixing ratio exceeds air temperature" {
+    const mixing_ratio = indices.mixingRatioKgPerKg(25.0, 50.0, 1013.25);
+    const virtual_temperature = indices.virtualTemperatureFromMixingRatio(25.0, mixing_ratio);
+    try std.testing.expect(virtual_temperature > 25.0);
+}
+
+test "k index increases with low level moisture" {
+    const dry = indices.kIndexCelsius(20.0, 10.0, -10.0, 5.0, 0.0);
+    const moist = indices.kIndexCelsius(20.0, 10.0, -10.0, 15.0, 5.0);
+    try std.testing.expect(moist > dry);
+}
+
+test "total totals index increases with low level moisture" {
+    const dry = indices.totalTotalsIndexCelsius(20.0, -10.0, 5.0);
+    const moist = indices.totalTotalsIndexCelsius(20.0, -10.0, 15.0);
+    try std.testing.expect(moist > dry);
+}
+
+test "lifted index is negative for unstable air" {
+    try std.testing.expect(indices.liftedIndexCelsius(5.0, 8.0) < 0.0);
+}
+
+test "equivalent potential temperature exceeds potential temperature" {
+    const potential_temperature = indices.potentialTemperatureCelsius(25.0, 1013.25);
+    const equivalent_potential_temperature = indices.equivalentPotentialTemperatureCelsius(25.0, 50.0, 1013.25);
+    try std.testing.expect(equivalent_potential_temperature > potential_temperature);
+}
