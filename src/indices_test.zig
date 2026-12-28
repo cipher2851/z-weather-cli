@@ -208,3 +208,64 @@ test "equivalent potential temperature exceeds potential temperature" {
     const equivalent_potential_temperature = indices.equivalentPotentialTemperatureCelsius(25.0, 50.0, 1013.25);
     try std.testing.expect(equivalent_potential_temperature > potential_temperature);
 }
+
+test "vapor pressure from dew point matches saturation" {
+    const dew_point: f64 = 15.0;
+    try std.testing.expectApproxEqAbs(indices.saturationVaporPressureKpa(dew_point), indices.vaporPressureFromDewPointKpa(dew_point), 1e-12);
+}
+
+test "absolute humidity round trips through dew point" {
+    const dew_point = indices.dewPointCelsius(25.0, 50.0);
+    const from_dew_point = indices.absoluteHumidityFromDewPointGramsPerCubicMeter(25.0, dew_point);
+    const expected = indices.absoluteHumidityGramsPerCubicMeter(25.0, 50.0);
+    try std.testing.expectApproxEqAbs(expected, from_dew_point, 1e-9);
+}
+
+test "mixing ratio round trips through dew point" {
+    const dew_point = indices.dewPointCelsius(25.0, 60.0);
+    const from_dew_point = indices.mixingRatioFromDewPointKgPerKg(dew_point, 1013.25);
+    const expected = indices.mixingRatioKgPerKg(25.0, 60.0, 1013.25);
+    try std.testing.expectApproxEqAbs(expected, from_dew_point, 1e-9);
+}
+
+test "specific humidity round trips through dew point" {
+    const dew_point = indices.dewPointCelsius(25.0, 60.0);
+    const from_dew_point = indices.specificHumidityFromDewPointKgPerKg(dew_point, 1013.25);
+    const expected = indices.specificHumidityKgPerKg(25.0, 60.0, 1013.25);
+    try std.testing.expectApproxEqAbs(expected, from_dew_point, 1e-9);
+}
+
+test "dew point round trips through mixing ratio" {
+    const vapor_pressure_kpa = indices.vaporPressureKpa(25.0, 50.0);
+    const mixing_ratio = indices.mixingRatioFromVaporPressure(vapor_pressure_kpa * 10.0, 1013.25);
+    const dew_point = indices.dewPointFromMixingRatioCelsius(mixing_ratio, 1013.25);
+    try std.testing.expectApproxEqAbs(vapor_pressure_kpa, indices.vaporPressureFromDewPointKpa(dew_point), 0.01);
+}
+
+test "relative humidity round trips through absolute humidity" {
+    const absolute_humidity = indices.absoluteHumidityGramsPerCubicMeter(25.0, 50.0);
+    const relative_humidity = indices.relativeHumidityFromAbsoluteHumidity(25.0, absolute_humidity);
+    try std.testing.expectApproxEqAbs(@as(f64, 50.0), relative_humidity, 1e-9);
+}
+
+test "mixing ratio round trips through absolute humidity" {
+    const absolute_humidity = indices.absoluteHumidityGramsPerCubicMeter(25.0, 50.0);
+    const mixing_ratio = indices.mixingRatioFromAbsoluteHumidityKgPerKg(absolute_humidity, 25.0, 1013.25);
+    const expected = indices.mixingRatioKgPerKg(25.0, 50.0, 1013.25);
+    try std.testing.expectApproxEqAbs(expected, mixing_ratio, 1e-9);
+}
+
+test "specific humidity round trips through absolute humidity" {
+    const absolute_humidity = indices.absoluteHumidityGramsPerCubicMeter(25.0, 50.0);
+    const specific_humidity = indices.specificHumidityFromAbsoluteHumidityKgPerKg(absolute_humidity, 25.0, 1013.25);
+    const expected = indices.specificHumidityKgPerKg(25.0, 50.0, 1013.25);
+    try std.testing.expectApproxEqAbs(expected, specific_humidity, 1e-9);
+}
+
+test "australian apparent temperature responds to wind and humidity" {
+    const calm = indices.australianApparentTemperatureCelsius(25.0, 50.0, 0.0);
+    const windy = indices.australianApparentTemperatureCelsius(25.0, 50.0, 30.0);
+    const moist = indices.australianApparentTemperatureCelsius(25.0, 80.0, 0.0);
+    try std.testing.expect(windy < calm);
+    try std.testing.expect(moist > calm);
+}

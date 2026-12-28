@@ -305,3 +305,61 @@ pub fn equivalentPotentialTemperatureCelsius(temp_c: f64, relative_humidity: f64
     const factor = (3.376 / lcl_temperature_kelvin - 0.00254) * mixing_ratio * (1.0 + 0.81 * mixing_ratio);
     return potential_temperature_kelvin * std.math.exp(factor) - 273.15;
 }
+
+/// Estimate the vapor pressure in kilopascals from a dew point in degrees Celsius.
+pub fn vaporPressureFromDewPointKpa(dew_point_c: f64) f64 {
+    return saturationVaporPressureKpa(dew_point_c);
+}
+
+/// Estimate the absolute humidity in grams per cubic meter from air temperature and dew point.
+pub fn absoluteHumidityFromDewPointGramsPerCubicMeter(temp_c: f64, dew_point_c: f64) f64 {
+    return absoluteHumidityGramsPerCubicMeter(temp_c, relativeHumidityFromDewPoint(temp_c, dew_point_c));
+}
+
+/// Estimate the mixing ratio in kilograms per kilogram from a dew point and pressure.
+pub fn mixingRatioFromDewPointKgPerKg(dew_point_c: f64, pressure_hpa: f64) f64 {
+    const vapor_pressure_hpa = saturationVaporPressureKpa(dew_point_c) * 10.0;
+    return mixingRatioFromVaporPressure(vapor_pressure_hpa, pressure_hpa);
+}
+
+/// Estimate the specific humidity in kilograms per kilogram from a dew point and pressure.
+pub fn specificHumidityFromDewPointKgPerKg(dew_point_c: f64, pressure_hpa: f64) f64 {
+    const vapor_pressure_hpa = saturationVaporPressureKpa(dew_point_c) * 10.0;
+    return specificHumidityFromVaporPressure(vapor_pressure_hpa, pressure_hpa);
+}
+
+/// Estimate a dew point in degrees Celsius from a mixing ratio and pressure.
+pub fn dewPointFromMixingRatioCelsius(mixing_ratio: f64, pressure_hpa: f64) f64 {
+    const vapor_pressure_hpa = vaporPressureFromMixingRatio(mixing_ratio, pressure_hpa);
+    return dewPointFromVaporPressure(vapor_pressure_hpa / 10.0);
+}
+
+/// Estimate relative humidity in percent from air temperature and absolute humidity.
+pub fn relativeHumidityFromAbsoluteHumidity(temp_c: f64, absolute_humidity: f64) f64 {
+    const saturation_hpa = 6.112 * std.math.exp(17.67 * temp_c / (temp_c + 243.5));
+    if (saturation_hpa <= 0.0 or temp_c <= -273.15) return 0.0;
+    var relative_humidity = absolute_humidity * (temp_c + 273.15) / (saturation_hpa * 2.1674);
+    if (relative_humidity < 0.0) relative_humidity = 0.0;
+    if (relative_humidity > 100.0) relative_humidity = 100.0;
+    return relative_humidity;
+}
+
+/// Estimate a mixing ratio in kilograms per kilogram from absolute humidity.
+pub fn mixingRatioFromAbsoluteHumidityKgPerKg(absolute_humidity: f64, temp_c: f64, pressure_hpa: f64) f64 {
+    if (temp_c <= -273.15) return 0.0;
+    const vapor_pressure_hpa = absolute_humidity * (temp_c + 273.15) / (2.1674 * 100.0);
+    return mixingRatioFromVaporPressure(vapor_pressure_hpa, pressure_hpa);
+}
+
+/// Estimate specific humidity in kilograms per kilogram from absolute humidity.
+pub fn specificHumidityFromAbsoluteHumidityKgPerKg(absolute_humidity: f64, temp_c: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioFromAbsoluteHumidityKgPerKg(absolute_humidity, temp_c, pressure_hpa);
+    return mixing_ratio / (1.0 + mixing_ratio);
+}
+
+/// Compute the Australian apparent temperature in degrees Celsius.
+pub fn australianApparentTemperatureCelsius(temp_c: f64, relative_humidity: f64, wind_kmh: f64) f64 {
+    const vapor_pressure_hpa = vaporPressureKpa(temp_c, relative_humidity) * 10.0;
+    const wind_ms = if (wind_kmh < 0.0) 0.0 else wind_kmh / 3.6;
+    return temp_c + 0.33 * vapor_pressure_hpa - 0.70 * wind_ms - 4.0;
+}
