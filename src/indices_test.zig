@@ -70,10 +70,10 @@ test "wet bulb lies between dew point and air temperature" {
     try std.testing.expectApproxEqAbs(@as(f64, 18.1), wet_bulb, 0.2);
 }
 
-test "temperature humidity index decreases with humidity" {
+test "temperature humidity index increases with humidity" {
     const low_humidity = indices.temperatureHumidityIndex(30.0, 20.0);
     const high_humidity = indices.temperatureHumidityIndex(30.0, 80.0);
-    try std.testing.expect(high_humidity < low_humidity);
+    try std.testing.expect(high_humidity > low_humidity);
 }
 
 test "effective temperature decreases with wind" {
