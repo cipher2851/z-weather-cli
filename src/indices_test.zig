@@ -269,3 +269,32 @@ test "australian apparent temperature responds to wind and humidity" {
     try std.testing.expect(windy < calm);
     try std.testing.expect(moist > calm);
 }
+
+test "apparent temperature Fahrenheit selects heat index or wind chill" {
+    try std.testing.expectApproxEqAbs(indices.heatIndexFahrenheit(95.0, 50.0), indices.apparentTemperatureFahrenheit(95.0, 50.0, 5.0), 1e-12);
+    try std.testing.expectApproxEqAbs(indices.windChillFahrenheit(20.0, 15.0), indices.apparentTemperatureFahrenheit(20.0, 50.0, 15.0), 1e-12);
+    try std.testing.expectApproxEqAbs(@as(f64, 60.0), indices.apparentTemperatureFahrenheit(60.0, 50.0, 5.0), 1e-12);
+}
+
+test "vertical and cross totals compose total totals" {
+    try std.testing.expectApproxEqAbs(indices.totalTotalsIndexCelsius(20.0, -10.0, 5.0), indices.verticalTotalsCelsius(20.0, -10.0) + indices.crossTotalsCelsius(5.0, -10.0), 1e-12);
+}
+
+test "potential temperature round trips through temperature" {
+    const potential = indices.potentialTemperatureCelsius(25.0, 850.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 25.0), indices.temperatureFromPotentialTemperatureCelsius(potential, 850.0), 1e-9);
+}
+
+test "pressure round trips through potential temperature" {
+    const potential = indices.potentialTemperatureCelsius(25.0, 850.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 850.0), indices.pressureFromPotentialTemperatureCelsius(25.0, potential), 1e-9);
+}
+
+test "virtual temperature conversions round trip" {
+    const mixing_ratio = indices.mixingRatioKgPerKg(25.0, 50.0, 1013.25);
+    const specific_humidity = indices.specificHumidityKgPerKg(25.0, 50.0, 1013.25);
+    const virtual_temperature = indices.virtualTemperatureFromSpecificHumidityCelsius(25.0, specific_humidity);
+    try std.testing.expectApproxEqAbs(indices.virtualTemperatureCelsius(25.0, 50.0, 1013.25), virtual_temperature, 1e-12);
+    const recovered = indices.mixingRatioFromVirtualTemperatureCelsius(virtual_temperature, 25.0);
+    try std.testing.expectApproxEqAbs(mixing_ratio, recovered, 1e-12);
+}
