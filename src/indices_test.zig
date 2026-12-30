@@ -298,3 +298,76 @@ test "virtual temperature conversions round trip" {
     const recovered = indices.mixingRatioFromVirtualTemperatureCelsius(virtual_temperature, 25.0);
     try std.testing.expectApproxEqAbs(mixing_ratio, recovered, 1e-12);
 }
+
+test "temperature recovers from virtual temperature" {
+    const mixing_ratio = indices.mixingRatioKgPerKg(25.0, 50.0, 1013.25);
+    const virtual_temperature = indices.virtualTemperatureFromMixingRatio(25.0, mixing_ratio);
+    try std.testing.expectApproxEqAbs(@as(f64, 25.0), indices.temperatureFromVirtualTemperatureCelsius(virtual_temperature, mixing_ratio), 1e-9);
+}
+
+test "relative humidity recovers from virtual temperature" {
+    const virtual_temperature = indices.virtualTemperatureCelsius(25.0, 50.0, 1013.25);
+    const relative_humidity = indices.relativeHumidityFromVirtualTemperatureCelsius(25.0, virtual_temperature, 1013.25);
+    try std.testing.expectApproxEqAbs(@as(f64, 50.0), relative_humidity, 0.5);
+}
+
+test "dew point recovers from virtual temperature" {
+    const virtual_temperature = indices.virtualTemperatureCelsius(25.0, 60.0, 1013.25);
+    const dew_point = indices.dewPointFromVirtualTemperatureCelsius(virtual_temperature, 25.0, 1013.25);
+    try std.testing.expectApproxEqAbs(indices.dewPointCelsius(25.0, 60.0), dew_point, 0.5);
+}
+
+test "mixing ratio recovers from virtual potential temperature" {
+    const potential = indices.potentialTemperatureCelsius(25.0, 1013.25);
+    const mixing_ratio = indices.mixingRatioKgPerKg(25.0, 50.0, 1013.25);
+    const virtual_potential = indices.virtualPotentialTemperatureCelsius(25.0, 50.0, 1013.25);
+    const recovered = indices.mixingRatioFromVirtualPotentialTemperatureCelsius(virtual_potential, potential);
+    try std.testing.expectApproxEqAbs(mixing_ratio, recovered, 1e-9);
+}
+
+test "potential temperature recovers from virtual potential temperature" {
+    const virtual_potential = indices.virtualPotentialTemperatureCelsius(25.0, 50.0, 1013.25);
+    const mixing_ratio = indices.mixingRatioKgPerKg(25.0, 50.0, 1013.25);
+    const potential = indices.potentialTemperatureFromVirtualPotentialTemperatureCelsius(virtual_potential, mixing_ratio);
+    try std.testing.expectApproxEqAbs(indices.potentialTemperatureCelsius(25.0, 1013.25), potential, 1e-9);
+}
+
+test "virtual potential temperature from potential temperature" {
+    const potential = indices.potentialTemperatureCelsius(25.0, 1013.25);
+    const mixing_ratio = indices.mixingRatioKgPerKg(25.0, 50.0, 1013.25);
+    const virtual_potential = indices.virtualPotentialTemperatureFromPotentialTemperatureCelsius(potential, mixing_ratio);
+    try std.testing.expectApproxEqAbs(indices.virtualPotentialTemperatureCelsius(25.0, 50.0, 1013.25), virtual_potential, 1e-9);
+}
+
+test "air density is positive and moist air is less dense" {
+    const dry = indices.airDensityKgPerCubicMeter(25.0, 0.0, 1013.25);
+    const moist = indices.airDensityKgPerCubicMeter(25.0, 80.0, 1013.25);
+    try std.testing.expect(moist > 0.0);
+    try std.testing.expect(moist < dry);
+}
+
+test "virtual temperature recovers from air density" {
+    const density = indices.airDensityKgPerCubicMeter(25.0, 50.0, 1013.25);
+    const virtual_temp = indices.virtualTemperatureFromDensityCelsius(density, 1013.25);
+    try std.testing.expectApproxEqAbs(indices.virtualTemperatureCelsius(25.0, 50.0, 1013.25), virtual_temp, 1e-6);
+}
+
+test "pressure altitude is zero at standard sea level" {
+    try std.testing.expectApproxEqAbs(@as(f64, 0.0), indices.pressureAltitudeMeters(1013.25), 1e-9);
+}
+
+test "pressure altitude increases as pressure decreases" {
+    try std.testing.expect(indices.pressureAltitudeMeters(850.0) > 0.0);
+}
+
+test "pressure round trips through altitude" {
+    const pressure = 850.0;
+    const altitude = indices.pressureAltitudeMeters(pressure);
+    try std.testing.expectApproxEqAbs(pressure, indices.pressureFromAltitudeMeters(altitude), 1e-6);
+}
+
+test "density altitude increases with temperature" {
+    const cool = indices.densityAltitudeMeters(1013.25, 15.0);
+    const hot = indices.densityAltitudeMeters(1013.25, 30.0);
+    try std.testing.expect(hot > cool);
+}

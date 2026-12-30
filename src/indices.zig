@@ -416,3 +416,94 @@ pub fn mixingRatioFromVirtualTemperatureCelsius(virtual_temp_c: f64, temp_c: f64
     if (specific_humidity >= 1.0) return 0.0;
     return specific_humidity / (1.0 - specific_humidity);
 }
+
+/// Recover an air temperature in degrees Celsius from a virtual temperature and mixing ratio.
+pub fn temperatureFromVirtualTemperatureCelsius(virtual_temp_c: f64, mixing_ratio: f64) f64 {
+    if (mixing_ratio < 0.0) return virtual_temp_c;
+    const specific_humidity = mixing_ratio / (1.0 + mixing_ratio);
+    const factor = 1.0 + 0.608 * specific_humidity;
+    if (factor <= 0.0) return virtual_temp_c;
+    return (virtual_temp_c + 273.15) / factor - 273.15;
+}
+
+/// Estimate relative humidity in percent from an air temperature and virtual temperature.
+pub fn relativeHumidityFromVirtualTemperatureCelsius(temp_c: f64, virtual_temp_c: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioFromVirtualTemperatureCelsius(virtual_temp_c, temp_c);
+    return relativeHumidityFromMixingRatio(mixing_ratio, temp_c, pressure_hpa);
+}
+
+/// Estimate a dew point in degrees Celsius from an air temperature and virtual temperature.
+pub fn dewPointFromVirtualTemperatureCelsius(virtual_temp_c: f64, temp_c: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioFromVirtualTemperatureCelsius(virtual_temp_c, temp_c);
+    const vapor_pressure_hpa = vaporPressureFromMixingRatio(mixing_ratio, pressure_hpa);
+    return dewPointFromVaporPressure(vapor_pressure_hpa / 10.0);
+}
+
+/// Estimate a mixing ratio from virtual and potential temperatures.
+pub fn mixingRatioFromVirtualPotentialTemperatureCelsius(virtual_potential_temp_c: f64, potential_temp_c: f64) f64 {
+    const virtual_potential_kelvin = virtual_potential_temp_c + 273.15;
+    const potential_kelvin = potential_temp_c + 273.15;
+    if (potential_kelvin <= 0.0) return 0.0;
+    const ratio = virtual_potential_kelvin / potential_kelvin;
+    var specific_humidity = (ratio - 1.0) / 0.608;
+    if (specific_humidity <= 0.0) return 0.0;
+    if (specific_humidity >= 1.0) return 0.0;
+    return specific_humidity / (1.0 - specific_humidity);
+}
+
+/// Recover a potential temperature in degrees Celsius from a virtual potential temperature and mixing ratio.
+pub fn potentialTemperatureFromVirtualPotentialTemperatureCelsius(virtual_potential_temp_c: f64, mixing_ratio: f64) f64 {
+    if (mixing_ratio < 0.0) return virtual_potential_temp_c;
+    const specific_humidity = mixing_ratio / (1.0 + mixing_ratio);
+    const factor = 1.0 + 0.608 * specific_humidity;
+    if (factor <= 0.0) return virtual_potential_temp_c;
+    return (virtual_potential_temp_c + 273.15) / factor - 273.15;
+}
+
+/// Estimate a virtual potential temperature in degrees Celsius from a potential temperature and mixing ratio.
+pub fn virtualPotentialTemperatureFromPotentialTemperatureCelsius(potential_temp_c: f64, mixing_ratio: f64) f64 {
+    if (mixing_ratio < 0.0) return potential_temp_c;
+    const specific_humidity = mixing_ratio / (1.0 + mixing_ratio);
+    return (potential_temp_c + 273.15) * (1.0 + 0.608 * specific_humidity) - 273.15;
+}
+
+/// Estimate moist air density in kilograms per cubic meter.
+pub fn airDensityKgPerCubicMeter(temp_c: f64, relative_humidity: f64, pressure_hpa: f64) f64 {
+    if (pressure_hpa <= 0.0) return 0.0;
+    const virtual_temp_k = virtualTemperatureCelsius(temp_c, relative_humidity, pressure_hpa) + 273.15;
+    if (virtual_temp_k <= 0.0) return 0.0;
+    return pressure_hpa * 100.0 / (287.058 * virtual_temp_k);
+}
+
+/// Estimate dry air density in kilograms per cubic meter.
+pub fn dryAirDensityKgPerCubicMeter(temp_c: f64, pressure_hpa: f64) f64 {
+    if (pressure_hpa <= 0.0 or temp_c <= -273.15) return 0.0;
+    return pressure_hpa * 100.0 / (287.058 * (temp_c + 273.15));
+}
+
+/// Recover a virtual temperature in degrees Celsius from an air density.
+pub fn virtualTemperatureFromDensityCelsius(density_kg_per_m3: f64, pressure_hpa: f64) f64 {
+    if (density_kg_per_m3 <= 0.0 or pressure_hpa <= 0.0) return 0.0;
+    const temp_k = pressure_hpa * 100.0 / (287.058 * density_kg_per_m3);
+    return temp_k - 273.15;
+}
+
+/// Estimate pressure altitude in meters from a station pressure.
+pub fn pressureAltitudeMeters(pressure_hpa: f64) f64 {
+    if (pressure_hpa <= 0.0) return 0.0;
+    return 44330.0 * (1.0 - std.math.pow(f64, pressure_hpa / 1013.25, 0.1903));
+}
+
+/// Estimate station pressure in hectopascals from a pressure altitude.
+pub fn pressureFromAltitudeMeters(altitude_m: f64) f64 {
+    const ratio = 1.0 - altitude_m / 44330.0;
+    if (ratio <= 0.0) return 0.0;
+    return 1013.25 * std.math.pow(f64, ratio, 1.0 / 0.1903);
+}
+
+/// Estimate density altitude in meters from pressure and air temperature.
+pub fn densityAltitudeMeters(pressure_hpa: f64, temp_c: f64) f64 {
+    const pressure_altitude = pressureAltitudeMeters(pressure_hpa);
+    const standard_temp_c = 15.0 - 0.0065 * pressure_altitude;
+    return pressure_altitude + (temp_c - standard_temp_c) / 0.0065;
+}
