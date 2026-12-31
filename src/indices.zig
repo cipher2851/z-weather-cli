@@ -507,3 +507,118 @@ pub fn densityAltitudeMeters(pressure_hpa: f64, temp_c: f64) f64 {
     const standard_temp_c = 15.0 - 0.0065 * pressure_altitude;
     return pressure_altitude + (temp_c - standard_temp_c) / 0.0065;
 }
+
+/// Recover an air temperature in degrees Celsius from a moist air density.
+pub fn temperatureFromAirDensityCelsius(density_kg_per_m3: f64, relative_humidity: f64, pressure_hpa: f64) f64 {
+    if (density_kg_per_m3 <= 0.0 or pressure_hpa <= 0.0) return 0.0;
+    const target_virtual_c = virtualTemperatureFromDensityCelsius(density_kg_per_m3, pressure_hpa);
+    var low = target_virtual_c - 50.0;
+    var high = target_virtual_c + 1.0;
+
+    var guard: usize = 0;
+    while (virtualTemperatureCelsius(high, relative_humidity, pressure_hpa) < target_virtual_c and guard < 100) : (guard += 1) {
+        high += 25.0;
+    }
+    guard = 0;
+    while (virtualTemperatureCelsius(low, relative_humidity, pressure_hpa) > target_virtual_c and guard < 100) : (guard += 1) {
+        low -= 25.0;
+    }
+
+    var i: usize = 0;
+    while (i < 100) : (i += 1) {
+        const mid = (low + high) * 0.5;
+        if (virtualTemperatureCelsius(mid, relative_humidity, pressure_hpa) > target_virtual_c) {
+            high = mid;
+        } else {
+            low = mid;
+        }
+    }
+    return (low + high) * 0.5;
+}
+
+/// Recover a station pressure in hectopascals from a moist air density and temperature.
+pub fn pressureFromAirDensityCelsius(temp_c: f64, relative_humidity: f64, density_kg_per_m3: f64) f64 {
+    if (density_kg_per_m3 <= 0.0 or temp_c <= -273.15) return 0.0;
+    const temp_k = temp_c + 273.15;
+    const vapor_pressure_hpa = vaporPressureKpa(temp_c, relative_humidity) * 10.0;
+    const a = density_kg_per_m3 * 287.058 * temp_k / 100.0;
+    const coupling = 0.608 * 0.621945;
+    const discriminant = (vapor_pressure_hpa + a) * (vapor_pressure_hpa + a) -
+        4.0 * a * vapor_pressure_hpa * (1.0 - coupling);
+    if (discriminant < 0.0) return 0.0;
+    const pressure = (vapor_pressure_hpa + a + std.math.sqrt(discriminant)) / 2.0;
+    if (pressure <= vapor_pressure_hpa) return 0.0;
+    return pressure;
+}
+
+/// Recover an air temperature in degrees Celsius from a dry air density.
+pub fn temperatureFromDryAirDensityCelsius(density_kg_per_m3: f64, pressure_hpa: f64) f64 {
+    if (density_kg_per_m3 <= 0.0 or pressure_hpa <= 0.0) return 0.0;
+    return pressure_hpa * 100.0 / (287.058 * density_kg_per_m3) - 273.15;
+}
+
+/// Recover a station pressure in hectopascals from a dry air density and temperature.
+pub fn pressureFromDryAirDensityCelsius(temp_c: f64, density_kg_per_m3: f64) f64 {
+    if (density_kg_per_m3 <= 0.0 or temp_c <= -273.15) return 0.0;
+    return density_kg_per_m3 * 287.058 * (temp_c + 273.15) / 100.0;
+}
+
+/// Recover relative humidity in percent from a moist air density.
+pub fn relativeHumidityFromAirDensityCelsius(temp_c: f64, density_kg_per_m3: f64, pressure_hpa: f64) f64 {
+    if (density_kg_per_m3 <= 0.0 or pressure_hpa <= 0.0 or temp_c <= -273.15) return 0.0;
+    const virtual_temp_c = virtualTemperatureFromDensityCelsius(density_kg_per_m3, pressure_hpa);
+    const temp_k = temp_c + 273.15;
+    const virtual_temp_k = virtual_temp_c + 273.15;
+    if (temp_k <= 0.0) return 0.0;
+    var mixing_ratio = (virtual_temp_k / temp_k - 1.0) / 0.608;
+    if (mixing_ratio <= 0.0) return 0.0;
+    if (mixing_ratio > 100.0) mixing_ratio = 100.0;
+    const vapor_pressure_hpa = mixing_ratio * pressure_hpa / (0.621945 + mixing_ratio);
+    const saturation_hpa = saturationVaporPressureKpa(temp_c) * 10.0;
+    if (saturation_hpa <= 0.0) return 0.0;
+    var relative_humidity = 100.0 * vapor_pressure_hpa / saturation_hpa;
+    if (relative_humidity < 0.0) relative_humidity = 0.0;
+    if (relative_humidity > 100.0) relative_humidity = 100.0;
+    return relative_humidity;
+}
+
+/// Alias for temperatureFromAirDensityCelsius.
+pub fn temperatureFromMoistAirDensityCelsius(density_kg_per_m3: f64, relative_humidity: f64, pressure_hpa: f64) f64 {
+    return temperatureFromAirDensityCelsius(density_kg_per_m3, relative_humidity, pressure_hpa);
+}
+
+/// Alias for pressureFromAirDensityCelsius.
+pub fn pressureFromMoistAirDensityCelsius(temp_c: f64, relative_humidity: f64, density_kg_per_m3: f64) f64 {
+    return pressureFromAirDensityCelsius(temp_c, relative_humidity, density_kg_per_m3);
+}
+
+/// Alias for temperatureFromDryAirDensityCelsius.
+pub fn dryAirTemperatureFromDensityCelsius(density_kg_per_m3: f64, pressure_hpa: f64) f64 {
+    return temperatureFromDryAirDensityCelsius(density_kg_per_m3, pressure_hpa);
+}
+
+/// Alias for pressureFromDryAirDensityCelsius.
+pub fn dryAirPressureFromDensityCelsius(temp_c: f64, density_kg_per_m3: f64) f64 {
+    return pressureFromDryAirDensityCelsius(temp_c, density_kg_per_m3);
+}
+
+test "dry air density round trips through temperature and pressure" {
+    const density = dryAirDensityKgPerCubicMeter(25.0, 1013.25);
+    try std.testing.expectApproxEqAbs(@as(f64, 25.0), temperatureFromDryAirDensityCelsius(density, 1013.25), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 1013.25), pressureFromDryAirDensityCelsius(25.0, density), 1e-6);
+}
+
+test "moist air pressure recovers from density" {
+    const density = airDensityKgPerCubicMeter(25.0, 50.0, 1013.25);
+    try std.testing.expectApproxEqAbs(@as(f64, 1013.25), pressureFromAirDensityCelsius(25.0, 50.0, density), 1e-6);
+}
+
+test "moist air temperature recovers from density" {
+    const density = airDensityKgPerCubicMeter(25.0, 50.0, 1013.25);
+    try std.testing.expectApproxEqAbs(@as(f64, 25.0), temperatureFromAirDensityCelsius(density, 50.0, 1013.25), 1e-6);
+}
+
+test "relative humidity recovers from moist air density" {
+    const density = airDensityKgPerCubicMeter(25.0, 50.0, 1013.25);
+    try std.testing.expectApproxEqAbs(@as(f64, 50.0), relativeHumidityFromAirDensityCelsius(25.0, density, 1013.25), 1e-6);
+}
