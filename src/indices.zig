@@ -279,144 +279,6 @@ pub fn virtualTemperatureFromMixingRatio(temp_c: f64, mixing_ratio: f64) f64 {
     return (temp_c + 273.15) * (1.0 + 0.608 * specific_humidity) - 273.15;
 }
 
-/// Compute the K-index from temperatures and dew points at standard levels.
-pub fn kIndexCelsius(t850_c: f64, t700_c: f64, t500_c: f64, td850_c: f64, td700_c: f64) f64 {
-    return (t850_c - t500_c) + td850_c - (t700_c - td700_c);
-}
-
-/// Compute the total totals index from temperatures and a dew point.
-pub fn totalTotalsIndexCelsius(t850_c: f64, t500_c: f64, td850_c: f64) f64 {
-    return (t850_c - t500_c) + (td850_c - t500_c);
-}
-
-/// Compute a lifted index from observed and parcel temperatures at 500 hPa.
-pub fn liftedIndexCelsius(observed_t500_c: f64, parcel_t500_c: f64) f64 {
-    return observed_t500_c - parcel_t500_c;
-}
-
-/// Estimate equivalent potential temperature using a Bolton-style approximation.
-pub fn equivalentPotentialTemperatureCelsius(temp_c: f64, relative_humidity: f64, pressure_hpa: f64) f64 {
-    const mixing_ratio = mixingRatioKgPerKg(temp_c, relative_humidity, pressure_hpa);
-    const potential_temperature_kelvin = potentialTemperatureCelsius(temp_c, pressure_hpa) + 273.15;
-    const lcl_temperature_kelvin = if (lclTemperatureCelsius(temp_c, relative_humidity) + 273.15 > 0.0)
-        lclTemperatureCelsius(temp_c, relative_humidity) + 273.15
-    else
-        temp_c + 273.15;
-    const factor = (3.376 / lcl_temperature_kelvin - 0.00254) * mixing_ratio * (1.0 + 0.81 * mixing_ratio);
-    return potential_temperature_kelvin * std.math.exp(factor) - 273.15;
-}
-
-/// Estimate the vapor pressure in kilopascals from a dew point in degrees Celsius.
-pub fn vaporPressureFromDewPointKpa(dew_point_c: f64) f64 {
-    return saturationVaporPressureKpa(dew_point_c);
-}
-
-/// Estimate the absolute humidity in grams per cubic meter from air temperature and dew point.
-pub fn absoluteHumidityFromDewPointGramsPerCubicMeter(temp_c: f64, dew_point_c: f64) f64 {
-    return absoluteHumidityGramsPerCubicMeter(temp_c, relativeHumidityFromDewPoint(temp_c, dew_point_c));
-}
-
-/// Estimate the mixing ratio in kilograms per kilogram from a dew point and pressure.
-pub fn mixingRatioFromDewPointKgPerKg(dew_point_c: f64, pressure_hpa: f64) f64 {
-    const vapor_pressure_hpa = saturationVaporPressureKpa(dew_point_c) * 10.0;
-    return mixingRatioFromVaporPressure(vapor_pressure_hpa, pressure_hpa);
-}
-
-/// Estimate the specific humidity in kilograms per kilogram from a dew point and pressure.
-pub fn specificHumidityFromDewPointKgPerKg(dew_point_c: f64, pressure_hpa: f64) f64 {
-    const vapor_pressure_hpa = saturationVaporPressureKpa(dew_point_c) * 10.0;
-    return specificHumidityFromVaporPressure(vapor_pressure_hpa, pressure_hpa);
-}
-
-/// Estimate a dew point in degrees Celsius from a mixing ratio and pressure.
-pub fn dewPointFromMixingRatioCelsius(mixing_ratio: f64, pressure_hpa: f64) f64 {
-    const vapor_pressure_hpa = vaporPressureFromMixingRatio(mixing_ratio, pressure_hpa);
-    return dewPointFromVaporPressure(vapor_pressure_hpa / 10.0);
-}
-
-/// Estimate relative humidity in percent from air temperature and absolute humidity.
-pub fn relativeHumidityFromAbsoluteHumidity(temp_c: f64, absolute_humidity: f64) f64 {
-    const saturation_hpa = 6.112 * std.math.exp(17.67 * temp_c / (temp_c + 243.5));
-    if (saturation_hpa <= 0.0 or temp_c <= -273.15) return 0.0;
-    var relative_humidity = absolute_humidity * (temp_c + 273.15) / (saturation_hpa * 2.1674);
-    if (relative_humidity < 0.0) relative_humidity = 0.0;
-    if (relative_humidity > 100.0) relative_humidity = 100.0;
-    return relative_humidity;
-}
-
-/// Estimate a mixing ratio in kilograms per kilogram from absolute humidity.
-pub fn mixingRatioFromAbsoluteHumidityKgPerKg(absolute_humidity: f64, temp_c: f64, pressure_hpa: f64) f64 {
-    if (temp_c <= -273.15) return 0.0;
-    const vapor_pressure_hpa = absolute_humidity * (temp_c + 273.15) / (2.1674 * 100.0);
-    return mixingRatioFromVaporPressure(vapor_pressure_hpa, pressure_hpa);
-}
-
-/// Estimate specific humidity in kilograms per kilogram from absolute humidity.
-pub fn specificHumidityFromAbsoluteHumidityKgPerKg(absolute_humidity: f64, temp_c: f64, pressure_hpa: f64) f64 {
-    const mixing_ratio = mixingRatioFromAbsoluteHumidityKgPerKg(absolute_humidity, temp_c, pressure_hpa);
-    return mixing_ratio / (1.0 + mixing_ratio);
-}
-
-/// Compute the Australian apparent temperature in degrees Celsius.
-pub fn australianApparentTemperatureCelsius(temp_c: f64, relative_humidity: f64, wind_kmh: f64) f64 {
-    const vapor_pressure_hpa = vaporPressureKpa(temp_c, relative_humidity) * 10.0;
-    const wind_ms = if (wind_kmh < 0.0) 0.0 else wind_kmh / 3.6;
-    return temp_c + 0.33 * vapor_pressure_hpa - 0.70 * wind_ms - 4.0;
-}
-
-/// Choose an apparent temperature in degrees Fahrenheit based on current conditions.
-pub fn apparentTemperatureFahrenheit(temp_f: f64, relative_humidity: f64, wind_mph: f64) f64 {
-    if (temp_f >= 80.0) return heatIndexFahrenheit(temp_f, relative_humidity);
-    if (temp_f <= 50.0) return windChillFahrenheit(temp_f, wind_mph);
-    return temp_f;
-}
-
-/// Compute the vertical totals index from 850 hPa and 500 hPa temperatures.
-pub fn verticalTotalsCelsius(t850_c: f64, t500_c: f64) f64 {
-    return t850_c - t500_c;
-}
-
-/// Compute the cross totals index from the 850 hPa dew point and 500 hPa temperature.
-pub fn crossTotalsCelsius(td850_c: f64, t500_c: f64) f64 {
-    return td850_c - t500_c;
-}
-
-/// Recover an air temperature in degrees Celsius from a potential temperature.
-pub fn temperatureFromPotentialTemperatureCelsius(potential_temp_c: f64, pressure_hpa: f64) f64 {
-    if (pressure_hpa <= 0.0) return potential_temp_c;
-    const potential_temperature_kelvin = potential_temp_c + 273.15;
-    return potential_temperature_kelvin * std.math.pow(f64, pressure_hpa / 1000.0, 0.2854) - 273.15;
-}
-
-/// Recover a pressure in hectopascals from an air temperature and potential temperature.
-pub fn pressureFromPotentialTemperatureCelsius(temp_c: f64, potential_temp_c: f64) f64 {
-    const temp_kelvin = temp_c + 273.15;
-    const potential_temperature_kelvin = potential_temp_c + 273.15;
-    if (potential_temperature_kelvin <= 0.0) return 0.0;
-    const ratio = temp_kelvin / potential_temperature_kelvin;
-    if (ratio <= 0.0) return 0.0;
-    return 1000.0 * std.math.pow(f64, ratio, 1.0 / 0.2854);
-}
-
-/// Estimate virtual temperature in degrees Celsius from air temperature and specific humidity.
-pub fn virtualTemperatureFromSpecificHumidityCelsius(temp_c: f64, specific_humidity: f64) f64 {
-    var q = specific_humidity;
-    if (q < 0.0) q = 0.0;
-    if (q > 1.0) q = 1.0;
-    return (temp_c + 273.15) * (1.0 + 0.608 * q) - 273.15;
-}
-
-/// Estimate a mixing ratio in kilograms per kilogram from virtual and air temperatures.
-pub fn mixingRatioFromVirtualTemperatureCelsius(virtual_temp_c: f64, temp_c: f64) f64 {
-    const temp_kelvin = temp_c + 273.15;
-    if (temp_kelvin <= 0.0) return 0.0;
-    const factor = (virtual_temp_c + 273.15) / temp_kelvin;
-    var specific_humidity = (factor - 1.0) / 0.608;
-    if (specific_humidity <= 0.0) return 0.0;
-    if (specific_humidity >= 1.0) return 0.0;
-    return specific_humidity / (1.0 - specific_humidity);
-}
-
 /// Recover an air temperature in degrees Celsius from a virtual temperature and mixing ratio.
 pub fn temperatureFromVirtualTemperatureCelsius(virtual_temp_c: f64, mixing_ratio: f64) f64 {
     if (mixing_ratio < 0.0) return virtual_temp_c;
@@ -600,6 +462,20 @@ pub fn dryAirTemperatureFromDensityCelsius(density_kg_per_m3: f64, pressure_hpa:
 /// Alias for pressureFromDryAirDensityCelsius.
 pub fn dryAirPressureFromDensityCelsius(temp_c: f64, density_kg_per_m3: f64) f64 {
     return pressureFromDryAirDensityCelsius(temp_c, density_kg_per_m3);
+}
+
+/// Recover an air temperature in degrees Celsius from a density altitude.
+pub fn temperatureFromDensityAltitudeCelsius(pressure_hpa: f64, density_altitude_m: f64) f64 {
+    const pressure_altitude = pressureAltitudeMeters(pressure_hpa);
+    const standard_temp_c = 15.0 - 0.0065 * pressure_altitude;
+    return standard_temp_c + (density_altitude_m - pressure_altitude) * 0.0065;
+}
+
+/// Recover a station pressure in hectopascals from a density altitude.
+pub fn pressureFromDensityAltitudeCelsius(temp_c: f64, density_altitude_m: f64) f64 {
+    const pressure_altitude = (density_altitude_m - (temp_c - 15.0) / 0.0065) / 2.0;
+    if (pressure_altitude <= 0.0) return 0.0;
+    return pressureFromAltitudeMeters(pressure_altitude);
 }
 
 test "dry air density round trips through temperature and pressure" {

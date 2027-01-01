@@ -371,3 +371,13 @@ test "density altitude increases with temperature" {
     const hot = indices.densityAltitudeMeters(1013.25, 30.0);
     try std.testing.expect(hot > cool);
 }
+
+test "temperature recovers from density altitude" {
+    const density_altitude = indices.densityAltitudeMeters(1013.25, 25.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 25.0), indices.temperatureFromDensityAltitudeCelsius(1013.25, density_altitude), 1e-9);
+}
+
+test "pressure recovers from density altitude" {
+    const density_altitude = indices.densityAltitudeMeters(850.0, 20.0);
+    try std.testing.expectApproxEqAbs(@as(f64, 850.0), indices.pressureFromDensityAltitudeCelsius(20.0, density_altitude), 1e-6);
+}
