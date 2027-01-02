@@ -629,3 +629,164 @@ pub fn mixingRatioFromVirtualTemperatureCelsius(virtual_temp_c: f64, temp_c: f64
     if (specific_humidity >= 1.0) return 0.0;
     return specific_humidity / (1.0 - specific_humidity);
 }
+
+/// Convert a specific humidity to a specific humidity from a mixing ratio.
+pub fn specificHumidityFromMixingRatio(mixing_ratio: f64) f64 {
+    if (mixing_ratio < 0.0) return 0.0;
+    return mixing_ratio / (1.0 + mixing_ratio);
+}
+
+/// Recover absolute humidity in grams per cubic meter from a vapor pressure.
+pub fn absoluteHumidityFromVaporPressureGramsPerCubicMeter(temp_c: f64, vapor_pressure_kpa: f64) f64 {
+    if (temp_c <= -273.15 or vapor_pressure_kpa <= 0.0) return 0.0;
+    return vapor_pressure_kpa * 2167.4 / (temp_c + 273.15);
+}
+
+/// Recover vapor pressure in kilopascals from an absolute humidity.
+pub fn vaporPressureFromAbsoluteHumidityKpa(temp_c: f64, absolute_humidity: f64) f64 {
+    if (temp_c <= -273.15 or absolute_humidity <= 0.0) return 0.0;
+    return absolute_humidity * (temp_c + 273.15) / 2167.4;
+}
+
+/// Recover absolute humidity in grams per cubic meter from a mixing ratio.
+pub fn absoluteHumidityFromMixingRatioGramsPerCubicMeter(temp_c: f64, mixing_ratio: f64, pressure_hpa: f64) f64 {
+    const vapor_pressure_kpa = vaporPressureFromMixingRatio(mixing_ratio, pressure_hpa) / 10.0;
+    return absoluteHumidityFromVaporPressureGramsPerCubicMeter(temp_c, vapor_pressure_kpa);
+}
+
+/// Recover a specific humidity from a virtual temperature and air temperature.
+pub fn specificHumidityFromVirtualTemperatureCelsius(virtual_temp_c: f64, temp_c: f64) f64 {
+    const temp_k = temp_c + 273.15;
+    if (temp_k <= 0.0) return 0.0;
+    const virtual_k = virtual_temp_c + 273.15;
+    var specific_humidity = (virtual_k / temp_k - 1.0) / 0.608;
+    if (specific_humidity < 0.0) specific_humidity = 0.0;
+    if (specific_humidity > 1.0) specific_humidity = 1.0;
+    return specific_humidity;
+}
+
+/// Recover a virtual temperature in degrees Celsius from a dew point.
+pub fn virtualTemperatureFromDewPointCelsius(temp_c: f64, dew_point_c: f64, pressure_hpa: f64) f64 {
+    const relative_humidity = relativeHumidityFromDewPoint(temp_c, dew_point_c);
+    return virtualTemperatureCelsius(temp_c, relative_humidity, pressure_hpa);
+}
+
+/// Alias for mixingRatioKgPerKg using relative-humidity wording.
+pub fn mixingRatioFromRelativeHumidityKgPerKg(temp_c: f64, relative_humidity: f64, pressure_hpa: f64) f64 {
+    return mixingRatioKgPerKg(temp_c, relative_humidity, pressure_hpa);
+}
+
+/// Alias for virtualTemperatureCelsius using relative-humidity wording.
+pub fn virtualTemperatureFromRelativeHumidityCelsius(temp_c: f64, relative_humidity: f64, pressure_hpa: f64) f64 {
+    return virtualTemperatureCelsius(temp_c, relative_humidity, pressure_hpa);
+}
+
+/// Recover moist air density in kilograms per cubic meter from a virtual temperature.
+pub fn airDensityFromVirtualTemperatureCelsius(virtual_temp_c: f64, pressure_hpa: f64) f64 {
+    if (pressure_hpa <= 0.0) return 0.0;
+    const temp_k = virtual_temp_c + 273.15;
+    if (temp_k <= 0.0) return 0.0;
+    return pressure_hpa * 100.0 / (287.058 * temp_k);
+}
+
+/// Recover a dew point in degrees Celsius from a specific humidity.
+pub fn dewPointFromSpecificHumidityCelsius(specific_humidity: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioFromSpecificHumidity(specific_humidity);
+    return dewPointFromMixingRatioCelsius(mixing_ratio, pressure_hpa);
+}
+
+/// Recover vapor pressure in kilopascals from a specific humidity.
+pub fn vaporPressureFromSpecificHumidityKpa(specific_humidity: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioFromSpecificHumidity(specific_humidity);
+    return vaporPressureFromMixingRatio(mixing_ratio, pressure_hpa) / 10.0;
+}
+
+/// Recover relative humidity in percent from a specific humidity.
+pub fn relativeHumidityFromSpecificHumidity(temp_c: f64, specific_humidity: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioFromSpecificHumidity(specific_humidity);
+    return relativeHumidityFromMixingRatio(mixing_ratio, temp_c, pressure_hpa);
+}
+
+/// Recover absolute humidity in grams per cubic meter from a specific humidity.
+pub fn absoluteHumidityFromSpecificHumidityGramsPerCubicMeter(temp_c: f64, specific_humidity: f64, pressure_hpa: f64) f64 {
+    const mixing_ratio = mixingRatioFromSpecificHumidity(specific_humidity);
+    return absoluteHumidityFromMixingRatioGramsPerCubicMeter(temp_c, mixing_ratio, pressure_hpa);
+}
+
+/// Alias for absoluteHumidityGramsPerCubicMeter using relative-humidity wording.
+pub fn absoluteHumidityFromRelativeHumidityGramsPerCubicMeter(temp_c: f64, relative_humidity: f64) f64 {
+    return absoluteHumidityGramsPerCubicMeter(temp_c, relative_humidity);
+}
+
+test "specific humidity round trips through mixing ratio" {
+    const mixing_ratio = mixingRatioKgPerKg(25.0, 50.0, 1013.25);
+    const specific_humidity = specificHumidityKgPerKg(25.0, 50.0, 1013.25);
+    try std.testing.expectApproxEqAbs(specific_humidity, specificHumidityFromMixingRatio(mixing_ratio), 1e-12);
+}
+
+test "absolute humidity round trips through vapor pressure" {
+    const vapor_pressure_kpa = vaporPressureKpa(25.0, 50.0);
+    const absolute_humidity = absoluteHumidityGramsPerCubicMeter(25.0, 50.0);
+    try std.testing.expectApproxEqAbs(absolute_humidity, absoluteHumidityFromVaporPressureGramsPerCubicMeter(25.0, vapor_pressure_kpa), 1e-9);
+}
+
+test "vapor pressure round trips through absolute humidity" {
+    const absolute_humidity = absoluteHumidityGramsPerCubicMeter(25.0, 50.0);
+    const vapor_pressure_kpa = vaporPressureKpa(25.0, 50.0);
+    try std.testing.expectApproxEqAbs(vapor_pressure_kpa, vaporPressureFromAbsoluteHumidityKpa(25.0, absolute_humidity), 1e-9);
+}
+
+test "absolute humidity round trips through mixing ratio" {
+    const mixing_ratio = mixingRatioKgPerKg(25.0, 50.0, 1013.25);
+    const absolute_humidity = absoluteHumidityGramsPerCubicMeter(25.0, 50.0);
+    try std.testing.expectApproxEqAbs(absolute_humidity, absoluteHumidityFromMixingRatioGramsPerCubicMeter(25.0, mixing_ratio, 1013.25), 1e-6);
+}
+
+test "specific humidity recovers from virtual temperature" {
+    const specific_humidity = specificHumidityKgPerKg(25.0, 50.0, 1013.25);
+    const virtual_temperature = virtualTemperatureCelsius(25.0, 50.0, 1013.25);
+    try std.testing.expectApproxEqAbs(specific_humidity, specificHumidityFromVirtualTemperatureCelsius(virtual_temperature, 25.0), 1e-9);
+}
+
+test "virtual temperature recovers from dew point" {
+    const virtual_temperature = virtualTemperatureCelsius(25.0, 50.0, 1013.25);
+    const dew_point = dewPointCelsius(25.0, 50.0);
+    try std.testing.expectApproxEqAbs(virtual_temperature, virtualTemperatureFromDewPointCelsius(25.0, dew_point, 1013.25), 1e-9);
+}
+
+test "mixing ratio alias matches" {
+    try std.testing.expectApproxEqAbs(mixingRatioKgPerKg(25.0, 50.0, 1013.25), mixingRatioFromRelativeHumidityKgPerKg(25.0, 50.0, 1013.25), 0.0);
+}
+
+test "air density round trips through virtual temperature" {
+    const virtual_temperature = virtualTemperatureCelsius(25.0, 50.0, 1013.25);
+    const density = airDensityKgPerCubicMeter(25.0, 50.0, 1013.25);
+    try std.testing.expectApproxEqAbs(density, airDensityFromVirtualTemperatureCelsius(virtual_temperature, 1013.25), 1e-6);
+}
+
+test "dew point round trips through specific humidity" {
+    const specific_humidity = specificHumidityKgPerKg(25.0, 50.0, 1013.25);
+    const dew_point = dewPointCelsius(25.0, 50.0);
+    try std.testing.expectApproxEqAbs(dew_point, dewPointFromSpecificHumidityCelsius(specific_humidity, 1013.25), 0.5);
+}
+
+test "relative humidity round trips through specific humidity" {
+    const specific_humidity = specificHumidityKgPerKg(25.0, 50.0, 1013.25);
+    try std.testing.expectApproxEqAbs(@as(f64, 50.0), relativeHumidityFromSpecificHumidity(25.0, specific_humidity, 1013.25), 1e-6);
+}
+
+test "vapor pressure round trips through specific humidity" {
+    const specific_humidity = specificHumidityKgPerKg(25.0, 50.0, 1013.25);
+    const vapor_pressure_kpa = vaporPressureKpa(25.0, 50.0);
+    try std.testing.expectApproxEqAbs(vapor_pressure_kpa, vaporPressureFromSpecificHumidityKpa(specific_humidity, 1013.25), 1e-6);
+}
+
+test "absolute humidity round trips through specific humidity" {
+    const specific_humidity = specificHumidityKgPerKg(25.0, 50.0, 1013.25);
+    const absolute_humidity = absoluteHumidityGramsPerCubicMeter(25.0, 50.0);
+    try std.testing.expectApproxEqAbs(absolute_humidity, absoluteHumidityFromSpecificHumidityGramsPerCubicMeter(25.0, specific_humidity, 1013.25), 1e-6);
+}
+
+test "absolute humidity alias matches" {
+    try std.testing.expectApproxEqAbs(absoluteHumidityGramsPerCubicMeter(25.0, 50.0), absoluteHumidityFromRelativeHumidityGramsPerCubicMeter(25.0, 50.0), 0.0);
+}
